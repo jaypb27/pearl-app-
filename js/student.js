@@ -29,13 +29,22 @@
   }
   P.dayStatus = function (st, pg, L) {
     if (pg.lessons[L.id]) return pg.lessons[L.id].syncedAt || pg.lessons[L.id].fromServer ? 'done' : 'pending';
-    if (Number(L.day) > Number(S().releasedDay || 40)) return 'lock';
-    if (S().unlockMode === 'open') return 'open';
-    var fd = firstDay(st, pg);
-    if (Number(L.day) <= fd) return 'open';
-    var prev = P.lessonsFor(st.level).filter(function (x) { return Number(x.day) < Number(L.day) && Number(x.day) >= fd; });
-    return prev.every(function (x) { return pg.lessons[x.id]; }) ? 'open' : 'lock';
+    if (Number(L.day) > P.releasedDay()) return 'lock';
+    var k = 'open';
+    if (S().unlockMode !== 'open') {
+      var fd = firstDay(st, pg);
+      if (Number(L.day) > fd) {
+        var prev = P.lessonsFor(st.level).filter(function (x) { return Number(x.day) < Number(L.day) && Number(x.day) >= fd; });
+        k = prev.every(function (x) { return pg.lessons[x.id]; }) ? 'open' : 'lock';
+      }
+    }
+    if (k === 'open' && doneToday(pg) >= (Number(S().maxPerDay) || Infinity)) return 'wait'; // daily limit reached: come back tomorrow
+    return k;
   };
+  function doneToday(pg) {
+    var t = P.ymd(P.now());
+    return Object.keys(pg.lessons).filter(function (id) { var d = pg.lessons[id]; return d.completedAt && P.ymd(new Date(d.completedAt)) === t; }).length;
+  }
   function stats(st, pg) {
     var done = Object.keys(pg.lessons).map(function (k) { return pg.lessons[k]; });
     var total = Number(S().totalDays) || 40, pts = S().points || {};
@@ -113,12 +122,15 @@
     var draft = next && pg.drafts[next.id];
     var got = earned(x, pg);
     var tests = P.state.assessments.filter(function (A) { return A.open && ((A.levels || []).indexOf('ALL') >= 0 || (A.levels || []).indexOf(st.level) >= 0); });
+    var tstate = function (A) { return P.testState(A); };
     var weeks = P.groupBy(lessons, function (L) { return L.week || Math.ceil(L.day / 5); });
     var ini = (st.first || '?').charAt(0) + (st.last || '').charAt(0);
     var TL = { pre: 'Pre-Test', post: 'Post-Test', releveling: 'Releveling Exam', monthly: 'Monthly Long Quiz', exam: 'Term Exam' };
-    var need = Math.min(Number(s.releasedDay) || 40, Number(s.totalDays) || 40);
+    var need = Math.min(P.releasedDay(), Number(s.totalDays) || 40);
     var retakeLocked = function (A) { return A.type === 'releveling' && Number(st.cycle) > 0 && pg.history && Object.keys(pg.history).some(function (k) { return k.indexOf('test-' + A.id + '-') === 0; }) && x.pearls < need; };
-    var due = tests.filter(function (A) { return !pg.results[A.id] && !retakeLocked(A); });
+    var due = tests.filter(function (A) { return !pg.results[A.id] && !retakeLocked(A) && tstate(A) === 'open'; });
+    var waiting = lessons.find(function (L) { return P.dayStatus(st, pg, L) === 'wait'; });
+    var nextDay = P.releasedDay() + 1, opensAt = P.dayOpensAt(nextDay);
     var tab = P._stab || 'home';
     var C = 2 * Math.PI * 30, pc = Math.min(1, x.pearls / (Number(s.totalDays) || 40));
     var h = topbar('<button class="icon-btn" data-out title="Log out">' + P.icon('logout', 20) + '</button>') + '<div class="s-app lv-' + esc(st.level) + '" id="s-home">';
@@ -133,22 +145,26 @@
       h += '<div class="card next-card"><div class="row between"><span class="chip ' + esc(st.level) + '">Day ' + esc(next.day) + ' · Week ' + esc(next.week) + '</span><span class="small muted">' + P.icon('clock', 14) + ' ' + (draft ? 'Step ' + ((draft.step || 0) + 1) + ' of 5' : '25 minutes') + '</span></div>' +
         '<div class="news-title" style="margin:12px 0 6px">' + esc(next.title) + '</div><div class="row small muted" style="gap:14px"><span>' + P.icon('words', 15) + ' ' + esc((next.vocab || []).length) + ' words</span><span>' + P.icon('check', 15) + ' ' + esc((next.questions || []).length) + ' questions</span><span>' + P.icon('mic', 15) + ' speaking</span></div>' +
         '<button class="btn block lg" style="margin-top:14px" data-open="' + esc(next.id) + '">' + (draft ? 'Continue' : 'Start today\'s pearl') + ' ' + P.icon('play', 16) + '</button></div>';
+    } else if (waiting) {
+      h += '<div class="card center"><div class="big-pearl" style="width:70px;height:70px"></div><h3 style="justify-content:center">Great work today! 🌟</h3><p class="muted small">You finished ' + (Number(s.maxPerDay) === 1 ? 'today\'s pearl' : 'your ' + s.maxPerDay + ' pearls for today') + '. Your next pearl, <b>Day ' + esc(waiting.day) + '</b>, opens <b>tomorrow</b>. Rest well and come back! 🐚</p></div>';
     } else if (lessons.length) {
-      h += '<div class="card center"><div class="big-pearl" style="width:70px;height:70px"></div><h3 style="justify-content:center">You\'re all caught up!</h3><p class="muted small">New pearls open as your teacher releases them.</p></div>';
+      h += '<div class="card center"><div class="big-pearl" style="width:70px;height:70px"></div><h3 style="justify-content:center">You\'re all caught up!</h3><p class="muted small">' + (opensAt && nextDay <= (Number(s.totalDays) || 40) ? 'Your next pearl, <b>Day ' + nextDay + '</b>, opens <b>' + esc(P.fmtWhen(opensAt)) + '</b>.' : 'New pearls open as your teacher releases them.') + '</p></div>';
     } else {
       h += '<div class="card center"><p class="muted">No lessons downloaded for your level yet. Connect to the internet and tap the sync button.</p></div>';
     }
     if (due.length) h += '<div class="card" style="margin-top:12px">' + due.map(function (A) { return '<div class="list-row"><div class="list-ic">' + P.icon('clipboard', 20) + '</div><div class="grow"><b>' + esc(A.title) + '</b><div class="small muted">' + (TL[A.type] || 'Assessment') + (A.timeMin ? ' · ' + A.timeMin + ' min' : '') + '</div></div><button class="btn sm" data-test="' + esc(A.id) + '">Take test</button></div>'; }).join('') + '</div>';
+    if (!st.recSet && !pg.recLater) h += '<div class="card" style="margin-top:12px;border-left:5px solid var(--brand)"><div class="row" style="flex-wrap:nowrap"><div class="list-ic">' + P.icon('key', 20) + '</div><div class="grow"><b>Protect your account</b><div class="small muted">Set up PIN recovery so you can reset a forgotten PIN by yourself on this phone.</div></div></div><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost sm" data-reclater>Later</button><button class="btn sm" data-recset>Set up now</button></div></div>';
     h += '<div class="card" style="margin-top:12px" id="board"><h3>' + P.icon('clock', 18) + ' ' + esc(s.watchName) + ' Board</h3><div class="small muted">Connect to the internet to see who finished first.</div></div></section>';
     /* JOURNEY */
     h += '<section data-panel="journey"' + (tab === 'journey' ? '' : ' class="hide"') + '><div class="panel-title"><h2>My Pearl Journey</h2><span class="chip ' + esc(st.level) + '">' + x.pearls + ' / ' + (s.totalDays || 40) + '</span></div><div class="card journey">';
     Object.keys(weeks).sort(function (a, b) { return a - b; }).forEach(function (w) {
       h += '<div class="wk"><span>Week ' + esc(w) + '</span><div class="shells">' + weeks[w].map(function (L) {
-        var k = P.dayStatus(st, pg, L), cls = k === 'done' ? 'done' : k === 'pending' ? 'done pending' : k === 'lock' ? 'lock' : (next && next.id === L.id ? 'cur' : '');
-        return '<div class="shell ' + cls + '" data-day="' + esc(L.id) + '" data-k="' + k + '" title="Day ' + esc(L.day) + ': ' + esc(L.title) + '">' + (k === 'lock' ? P.icon('lock', 14) : esc(L.day)) + '</div>';
+        var k = P.dayStatus(st, pg, L), cls = k === 'done' ? 'done' : k === 'pending' ? 'done pending' : (k === 'lock' || k === 'wait') ? 'lock' : (next && next.id === L.id ? 'cur' : '');
+        var when = k === 'lock' && Number(L.day) > P.releasedDay() ? P.dayOpensAt(L.day) : null;
+        return '<div class="shell ' + cls + '" data-day="' + esc(L.id) + '" data-k="' + k + '" title="Day ' + esc(L.day) + ': ' + esc(L.title) + (when ? ' — opens ' + esc(P.fmtWhen(when)) : k === 'wait' ? ' — opens tomorrow' : '') + '">' + (k === 'lock' ? P.icon('lock', 14) : k === 'wait' ? P.icon('clock', 14) : esc(L.day)) + '</div>';
       }).join('') + '</div></div>';
     });
-    h += '<div class="row tiny muted" style="margin-top:10px;gap:14px"><span><span class="dot" style="background:var(--ok)"></span> finished</span><span><span class="dot" style="background:#F2B33D"></span> waiting for internet</span><span>' + P.icon('lock', 12) + ' not yet open</span></div></div>';
+    h += '<div class="row tiny muted" style="margin-top:10px;gap:14px"><span><span class="dot" style="background:var(--ok)"></span> finished</span><span><span class="dot" style="background:#F2B33D"></span> waiting for internet</span><span>' + P.icon('lock', 12) + ' not yet open</span>' + (Number(s.maxPerDay) ? '<span>' + P.icon('clock', 12) + ' tomorrow (' + esc(s.maxPerDay) + ' per day)</span>' : '') + '</div>' + (opensAt && nextDay <= (Number(s.totalDays) || 40) ? '<div class="note info small" style="margin-top:10px">' + P.icon('calendar', 14) + ' Day ' + nextDay + ' opens <b>' + esc(P.fmtWhen(opensAt)) + '</b>.</div>' : '') + '</div>';
     var extras = P.extrasFor(st.level);
     if (extras.length) h += '<div class="panel-title"><h2>Extra Reading</h2></div><div class="card">' + extras.map(function (L) { return '<div class="list-row"><div class="list-ic">' + P.icon('book', 20) + '</div><span class="grow"><b>' + esc(L.title) + '</b></span><button class="btn soft sm" data-extra="' + esc(L.id) + '">Read</button></div>'; }).join('') + '</div>';
     h += '</section>';
@@ -156,12 +172,15 @@
     h += '<section data-panel="tests"' + (tab === 'tests' ? '' : ' class="hide"') + '><div class="panel-title"><h2>Tests & Assessments</h2></div><div class="card">' + (tests.length ? tests.map(function (A) {
       var r = pg.results[A.id];
       return '<div class="list-row"><div class="list-ic">' + P.icon('clipboard', 20) + '</div><div class="grow"><b>' + esc(A.title) + '</b><div class="small muted">' + (TL[A.type] || 'Assessment') + (A.timeMin ? ' · ' + A.timeMin + ' min' : '') + '</div></div>' +
-        (r ? '<span class="chip ok">' + P.icon('tick', 13) + ' Done' + (r.autoTotal ? ' · ' + r.autoScore + '/' + r.autoTotal : '') + '</span>' : retakeLocked(A) ? '<span class="chip gray" title="Finish your pearls first">' + P.icon('lock', 13) + ' After Day ' + need + '</span>' : '<button class="btn sm" data-test="' + esc(A.id) + '">Take test</button>') + '</div>';
+        (r ? '<span class="chip ok">' + P.icon('tick', 13) + ' Done' + (r.autoTotal ? ' · ' + r.autoScore + '/' + r.autoTotal : '') + '</span>' : retakeLocked(A) ? '<span class="chip gray" title="Finish your pearls first">' + P.icon('lock', 13) + ' After Day ' + need + '</span>' :
+          tstate(A) === 'soon' ? '<span class="chip gray">' + P.icon('lock', 13) + ' Opens ' + esc(P.fmtWhen(new Date(A.opensIso))) + '</span>' : tstate(A) === 'ended' ? '<span class="chip bad">Closed</span>' :
+          '<button class="btn sm" data-test="' + esc(A.id) + '">Take test</button>') + '</div>' + (!r && tstate(A) === 'open' && A.closesIso ? '<div class="tiny muted" style="margin:-6px 0 8px 52px">Closes ' + esc(P.fmtWhen(new Date(A.closesIso))) + '</div>' : '');
     }).join('') : '<div class="empty">No open tests right now.</div>') + '</div></section>';
     /* ME */
     h += '<section data-panel="me"' + (tab === 'me' ? '' : ' class="hide"') + '><div class="panel-title"><h2>My Profile</h2></div>' +
       '<div class="card"><div class="row" style="flex-wrap:nowrap"><div class="avatar" style="background:var(--brand-soft)">' + esc(ini) + '</div><div class="grow"><b>' + esc(P.cap(st.first) + ' ' + P.cap(st.last)) + '</b><div class="small muted">LRN ' + esc(st.lrn) + ' · ' + esc(st.section) + '</div></div>' + P.lvChip(st.level) + '</div>' +
-      '<div class="small muted" style="margin-top:10px">' + P.icon('shield', 14) + ' This account is registered to this phone.</div></div>' +
+      '<div class="small muted" style="margin-top:10px">' + P.icon('shield', 14) + ' This account is registered to this phone.</div>' +
+      '<div class="small" style="margin-top:6px">' + P.icon('key', 14) + ' PIN recovery: ' + (st.recSet ? '<b style="color:var(--ok)">set up ✓</b>' : '<b style="color:var(--warn,#B7791F)">not set up</b> · <a href="#" data-recset>Set up now</a>') + '</div></div>' +
       '<div class="panel-title"><h2>Badges</h2><span class="small muted">' + got.length + ' of ' + BADGES.length + '</span></div><div class="card"><div class="badges">' + BADGES.map(function (b) { return '<div class="badge ' + (got.indexOf(b[0]) >= 0 ? 'got' : '') + '"><div class="b">' + b[1] + '</div>' + esc(b[2]) + '</div>'; }).join('') + '</div></div>' +
       '<div class="panel-title"><h2>My Voice Journey</h2></div><div class="card" id="voice"><p class="small muted" style="margin-top:0">Compare your first recording with your latest. Can you hear your progress?</p><div id="voice-in" class="small muted">No recordings on this phone yet.</div></div>' +
       '<div class="row" style="justify-content:center;margin:18px 0"><button class="btn ghost sm" data-pin>' + P.icon('key', 16) + ' Change my PIN</button><button class="btn ghost sm" data-out>' + P.icon('logout', 16) + ' Log out</button></div>' + P.credit() + '</section>';
@@ -173,11 +192,14 @@
     P.$$('[data-out]').forEach(function (b) { b.onclick = P.logout; });
     P.$$('[data-open]').forEach(function (b) { b.onclick = function () { P.go('lesson', { id: b.dataset.open }); }; });
     P.$$('[data-test]').forEach(function (b) { b.onclick = function () { P.go('assess', { id: b.dataset.test }); }; });
+    P.$$('[data-recset]').forEach(function (b) { b.onclick = function (e) { e.preventDefault(); recoverySetup(st); }; });
+    P.$$('[data-reclater]').forEach(function (b) { b.onclick = function () { pg.recLater = 1; P.setProgress(st.lrn, pg).then(P.rerender); }; });
     P.$$('[data-extra]').forEach(function (b) { b.onclick = function () { P.go('lesson', { id: b.dataset.extra, extra: 1 }); }; });
     P.$$('.shell').forEach(function (el) {
       el.onclick = function () {
         var k = el.dataset.k;
-        if (k === 'lock') return P.toast('Finish the earlier pearls first.');
+        if (k === 'wait') return P.toast('You reached today\'s limit. This pearl opens tomorrow.');
+        if (k === 'lock') { var L = P.lessonById(el.dataset.day), w = L && Number(L.day) > P.releasedDay() ? P.dayOpensAt(L.day) : null; return P.toast(w ? 'Day ' + L.day + ' opens ' + P.fmtWhen(w) + '.' : L && Number(L.day) > P.releasedDay() ? 'Not yet open. Your teacher will release it.' : 'Finish the earlier pearls first.'); }
         P.go('lesson', { id: el.dataset.day, review: k === 'done' || k === 'pending' ? 1 : 0 });
       };
     });
@@ -231,6 +253,29 @@
           st.pin = h[1]; P.kvSet('students', P.state.students); return P.saveSession(Object.assign({}, P.state.session, { pinHash: h[1] }));
         });
       }).then(function () { m.close(); P.toast('PIN changed ✓', 'ok'); }).catch(function (err) { P.busy(e.target, false); msg.textContent = err.message; });
+    };
+  }
+
+  /* ---------------- v1.6: PIN recovery set-up (once, online, on the learner's own phone) ---------------- */
+  P.REC_QUESTIONS = ['What is the first name of your mother?', 'What is your nickname at home?', 'What is the name of your first pet?', 'What is your favorite food?', 'What is the name of your elementary school?', 'In what barangay were you born?'];
+  P.recNorm = function (a) { return String(a || '').toLowerCase().replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim(); };
+  P.recHash = function (lrn, ans) { return P.sha(P.state.salt + '|rec|' + String(lrn) + '|' + P.recNorm(ans)); };
+  function recoverySetup(st) {
+    if (!navigator.onLine && !P.isDemo()) return P.toast('Connect to the internet to set up PIN recovery.');
+    var m = P.modal('Set up PIN recovery', '<p class="small muted" style="margin-top:0">If you forget your PIN, you can reset it yourself — but only on <b>this phone</b>, by answering these. Keep your answer secret.</p>' +
+      '<div class="field"><label class="f">Your birthday</label><input class="in big" type="date" id="rb"></div>' +
+      '<div class="field"><label class="f">Choose a question</label><select class="in" id="rq">' + P.REC_QUESTIONS.map(function (q) { return '<option>' + esc(q) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label class="f">Your answer</label><input class="in big" id="ra" autocomplete="off"></div><div class="field"><label class="f">Type your answer again</label><input class="in big" id="ra2" autocomplete="off"></div><p class="small" id="rm" style="color:var(--bad)"></p>',
+      { foot: '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="rs">Save</button>' });
+    m.querySelector('#rs').onclick = function (e) {
+      var b = m.querySelector('#rb').value, q = m.querySelector('#rq').value, a = m.querySelector('#ra').value, a2 = m.querySelector('#ra2').value, msg = m.querySelector('#rm');
+      if (!b) { msg.textContent = 'Please enter your birthday.'; return; }
+      if (P.recNorm(a).length < 2) { msg.textContent = 'Please type an answer you will remember.'; return; }
+      if (P.recNorm(a) !== P.recNorm(a2)) { msg.textContent = 'The answers do not match.'; return; }
+      P.busy(e.target, true);
+      P.recHash(st.lrn, a).then(function (h) { return P.api('setRecovery', { lrn: st.lrn, pinHash: P.state.session.pinHash, birth: b, q: q, ansHash: h, device: P.deviceId() }); })
+        .then(function () { st.recSet = true; st.recQ = q; P.kvSet('students', P.state.students); m.close(); P.toast('PIN recovery is set up ✓', 'ok'); P.rerender(); })
+        .catch(function (err) { P.busy(e.target, false); msg.textContent = err.message; });
     };
   }
 
@@ -353,6 +398,8 @@
     var L = P.lessonById(params.id); if (!L) { P.toast('Lesson not found on this device. Please sync.'); return P.go('student', {}, true); }
     loadPg(st).then(function (pg) {
       if (params.review || params.extra) return renderReview(st, pg, L, !!params.extra);
+      var k = P.dayStatus(st, pg, L);
+      if (k === 'lock' || k === 'wait') { P.toast(k === 'wait' ? 'This pearl opens tomorrow.' : 'This pearl is not open yet.'); return P.go('student', {}, true); }
       runLesson(st, pg, L);
     });
   };
@@ -669,6 +716,11 @@
     loadPg(st).then(function (pg) {
       if (pg.results[A.id]) return assessDone(st, A, pg.results[A.id]);
       var D = pg.drafts['A:' + A.id] || { answers: {}, started: null, audio: {} };
+      var ts = P.testState(A);
+      if (!D.started && ts !== 'open') {
+        P.$('#app').innerHTML = P.topbar() + '<div class="narrow"><div class="card center"><div style="font-size:2.4rem">' + (ts === 'soon' ? '⏰' : '🔒') + '</div><h2>' + esc(A.title) + '</h2><p>' + (ts === 'soon' ? 'This test opens <b>' + esc(P.fmtWhen(new Date(A.opensIso))) + '</b>.' : ts === 'ended' ? 'This test closed ' + esc(P.fmtWhen(new Date(A.closesIso))) + '.' : 'This test is not open.') + '</p><button class="btn ghost" onclick="history.back()">Back</button></div></div>';
+        return;
+      }
       pg.drafts['A:' + A.id] = D;
       var items = P.assessmentItems(A), recs = {}, tick;
       var save = function () { P.setProgress(st.lrn, pg); };
@@ -680,14 +732,14 @@
         P.$('#start').onclick = function () { D.started = new Date().toISOString(); save(); P.rerender(); };
         return;
       }
-      var h = '<div class="lesson-top"><div class="row"><button class="icon-btn" onclick="history.back()">' + P.icon('back', 22) + '</button><div class="grow"><div class="small muted">' + typeLbl + '</div><b>' + esc(A.title) + '</b></div>' + (A.timeMin ? '<span class="timer" id="atm"></span>' : '') + '</div></div><div class="wrap" style="max-width:820px">';
+      var h = '<div class="lesson-top"><div class="row"><button class="icon-btn" onclick="history.back()">' + P.icon('back', 22) + '</button><div class="grow"><div class="small muted">' + typeLbl + '</div><b>' + esc(A.title) + '</b></div>' + (A.timeMin || A.closesIso ? '<span class="timer" id="atm"></span>' : '') + '</div></div><div class="wrap" style="max-width:820px">';
       var n = 0;
       (A.sections || []).forEach(function (sec) {
         h += '<div class="card" style="margin-bottom:12px"><h3>' + esc(sec.title || '') + '</h3>' + (sec.passage ? '<div class="passage" style="margin-bottom:12px">' + String(sec.passage).split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</div>' : '');
         (sec.items || []).forEach(function (it) {
           n++; var a = D.answers[it.id];
           h += '<div class="q-card" style="margin-bottom:10px"><div class="q-num">Item ' + n + ' · ' + (Number(it.pts) || 1) + ' pt' + ((Number(it.pts) || 1) > 1 ? 's' : '') + '</div><div class="q-text" style="font-size:1.02rem">' + esc(it.q) + '</div>';
-          if (it.type === 'mcq') h += (it.opts || []).map(function (o, k) { var L = 'ABCD'.charAt(k); return '<button class="opt ' + (a === L ? 'sel' : '') + '" data-mcq="' + esc(it.id) + '" data-o="' + L + '"><b>' + L + '</b><span>' + esc(o) + '</span></button>'; }).join('');
+          if (it.type === 'mcq') h += (it.opts || []).map(function (o, k) { var L = 'ABCDEFGH'.charAt(k); if (!String(o || '').trim()) return ''; return '<button class="opt ' + (a === L ? 'sel' : '') + '" data-mcq="' + esc(it.id) + '" data-o="' + L + '"><b>' + L + '</b><span>' + esc(o) + '</span></button>'; }).join('');
           else if (it.type === 'short') h += '<input class="in" data-txt="' + esc(it.id) + '" value="' + esc(a || '') + '" placeholder="Your answer">';
           else if (it.type === 'essay') h += '<textarea class="in" data-txt="' + esc(it.id) + '" placeholder="Write your answer…">' + esc(a || '') + '</textarea>';
           else if (it.type === 'spelling') h += '<div class="row"><button class="btn soft sm" data-spell="' + esc(it.word) + '">🔊 Hear the word</button><input class="in grow" style="max-width:300px" data-txt="' + esc(it.id) + '" value="' + esc(a || '') + '" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type the word"></div>';
@@ -710,8 +762,9 @@
           var R = new P.Recorder(); R.start(function (s) { lab.textContent = '● Recording ' + P.mmss(s); }).then(function () { recs[id] = R; b.textContent = '⏹ Stop'; }).catch(function (e) { lab.textContent = e.message; });
         };
       });
-      if (A.timeMin) {
-        var end = new Date(D.started).getTime() + A.timeMin * 60000;
+      var closeT = A.closesIso ? new Date(A.closesIso).getTime() - (Number(P.state.clockOffset) || 0) : 0;
+      if (A.timeMin || closeT) {
+        var end = Math.min(A.timeMin ? new Date(D.started).getTime() + A.timeMin * 60000 : Infinity, closeT || Infinity);
         tick = setInterval(function () { var left = (end - Date.now()) / 1000, el = P.$('#atm'); if (el) el.textContent = P.mmss(Math.max(0, left)); if (left <= 0) { clearInterval(tick); P.toast('Time is up! Submitting your test.'); finish(); } }, 1000);
       }
       var maxL = Number(S().maxLeavesTest) || 0, done = false;

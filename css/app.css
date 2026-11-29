@@ -356,3 +356,16 @@ body.protect img{-webkit-user-drag:none}
   body.protect #app,body.protect .wm,body.protect .veil{display:none!important}
   body.protect:after{content:"Printing PEARL materials is not allowed.";display:block;padding:40px;font:700 18px sans-serif}
 }
+/* v1.6 */
+.linkbtn{background:none;border:0;color:var(--brand);font-weight:700;cursor:pointer;padding:6px 0;text-decoration:underline;text-underline-offset:3px;display:block;margin:4px auto 0;font-family:inherit}
+.journey .shells{grid-template-columns:repeat(5,minmax(0,64px));justify-content:start}
+.sk-bar{display:flex;align-items:center;gap:10px;margin:6px 0}
+.sk-bar .lbl{width:210px;flex:none;font-size:.86rem;font-weight:700}
+.sk-bar .trk{flex:1;height:12px;background:#F1E7EE;border-radius:99px;overflow:hidden}
+.sk-bar .trk i{display:block;height:100%;border-radius:99px}
+.sk-bar .v{width:92px;text-align:right;font-size:.82rem}
+.band-row{display:grid;grid-template-columns:70px 70px 1fr 150px 2fr 34px;gap:8px;align-items:center;margin-bottom:6px}
+.skip-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.sched-tbl td,.sched-tbl th{padding:4px 8px!important;font-size:.8rem}
+@media (max-width:760px){.band-row{grid-template-columns:1fr 1fr;}.sk-bar .lbl{width:130px}}
+.g5{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}

@@ -31,7 +31,7 @@
   function studentStats(s, recs) {
     recs = P.sortBy(recs || [], function (r) { return r.completedAt || ''; });
     var q = recs.filter(function (r) { return Number(r.total); }).map(function (r) { return r.score / r.total * 100; });
-    var R = Number(S().releasedDay) || 40;
+    var R = Math.max(1, P.releasedDay());
     var days = {}; recs.forEach(function (r) { if (Number(r.day) <= R) days[r.day] = 1; });
     var first5 = q.slice(0, 5), last5 = q.slice(-5), last10 = q.slice(-10);
     return {
@@ -149,7 +149,7 @@
 
   /* ---------------- DASHBOARD ---------------- */
   function tDash(root) {
-    var st = filtered(), by = index(), R = Number(S().releasedDay) || 40;
+    var st = filtered(), by = index(), R = Math.max(1, P.releasedDay());
     var stats = st.map(function (s) { return { s: s, x: studentStats(s, by[s.lrn]) }; });
     var lv = P.groupBy(st, function (s) { return s.level; });
     var done = P.sum(stats.map(function (o) { return o.x.doneDays; })), possible = st.length * R;
@@ -162,6 +162,13 @@
       kpi(P.sum(stats.map(function (o) { return o.x.audio; })), 'Audio recordings') + kpi(P.sum(stats.map(function (o) { return o.x.written; })), 'Written tasks') + kpi((T.dash.daily || []).filter(function (r) { return !r.grade && st.some(function (s) { return s.lrn === r.lrn; }); }).length, 'Waiting to be checked') + (function () { var a = (T.dash.daily || []).filter(function (r) { return st.some(function (s) { return s.lrn === r.lrn; }); }); return kpi(a.length ? Math.round(a.filter(function (r) { return r.grade; }).length / a.length * 100) + '%' : '—', 'Work checked by teachers'); })() + '</div>';
     h += '<div class="card" style="margin-top:12px"><h3>Learners by reading level</h3><div class="lvl-bars">' + P.LEVELS.map(function (l) { var n = (lv[l] || []).length; return n ? '<i style="width:' + P.pct(n, st.length) + '%;background:var(--' + l.slice(0, 3).toLowerCase() + ')" title="' + l + ': ' + n + '"></i>' : ''; }).join('') + '</div>' +
       '<div class="row" style="margin-top:8px">' + P.LEVELS.map(function (l) { var n = (lv[l] || []).length; return '<span class="small"><span class="dot" style="background:var(--' + l.slice(0, 3).toLowerCase() + ')"></span> <b>' + esc(P.alias(l)) + '</b>: ' + n + ' (' + P.pct(n, st.length) + '%)</span>'; }).join('') + '</div></div>';
+    // v1.6: reading skills from the daily quizzes of the filtered learners
+    var inF = {}; st.forEach(function (x) { inF[x.lrn] = 1; });
+    var dsk = P.Analysis.daily((T.dash.daily || []).filter(function (d) { return inF[d.lrn]; }));
+    if (Object.keys(dsk).length) h += '<div class="card" style="margin-top:12px"><div class="row between"><h3 style="margin:0">🧠 Reading skills (daily quizzes)</h3><button class="btn ghost xs" data-dsk>Open report</button></div><p class="tiny muted" style="margin:4px 0 8px">% of correct answers by skill. Lowest first = priority for intervention.</p>' +
+      P.SKILLS.filter(function (k) { return dsk[k[0]]; }).map(function (k) { return { k: k, v: Math.round(dsk[k[0]].ok / dsk[k[0]].n * 100), n: dsk[k[0]].n }; }).sort(function (a, b) { return a.v - b.v; }).map(function (o) {
+        return '<div class="sk-bar"><span class="lbl">' + esc(o.k[1]) + '</span><span class="trk"><i style="width:' + o.v + '%;background:' + o.k[2] + '"></i></span><span class="v"><b>' + o.v + '%</b> <span class="tiny muted">(' + o.n + ')</span></span></div>';
+      }).join('') + '</div>';
     // section table
     var secs = P.groupBy(stats, function (o) { return o.s.section || '—'; });
     h += '<div class="card" style="margin-top:12px"><h3>Completion by section</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Section</th><th class="c">Learners</th><th>Completion</th><th class="c">Avg quiz</th><th class="c">Audio</th><th class="c">Beg/Int/Adv</th><th>Last activity</th></tr></thead><tbody>' +
@@ -186,6 +193,7 @@
       listCard(P.icon('alert', 18) + ' Needs support (avg < 60%)', low.slice(0, 12), function (o) { return o.x.avg + '%'; }, low.length) +
       listCard(P.icon('award', 18) + ' Ready for releveling? (last 10 ≥ 85%)', cand.slice(0, 12), function (o) { return o.x.recent + '%'; }, cand.length) + '</div>';
     root.innerHTML = h; bindFilters(root); bindStu(root);
+    var dk = P.$('[data-dsk]', root); if (dk) dk.onclick = function () { P.Reports.open('dailySkills', { section: T.f.section, level: T.f.level, daily: T.dash.daily || [] }); };
     P.$$('[data-imp]', root).forEach(function (b) { b.onclick = function () { T.f.imp = b.dataset.imp; body(); }; });
   }
   function kpi(v, l) { return '<div class="card kpi"><div class="v">' + esc(v) + '</div><div class="l">' + esc(l) + '</div></div>'; }
@@ -365,7 +373,8 @@
       var by = index(), x = studentStats(s, by[s.lrn]), pp = prePost(s.lrn);
       var daily = det ? P.sortBy(det.daily, function (d) { return Number(d.day); }) : P.sortBy(by[s.lrn] || [], function (d) { return Number(d.day); });
       var h = '<div class="row" style="align-items:flex-start"><div class="grow"><div class="row">' + P.lvChip(s.level) + '<span class="chip gray">' + esc(s.section) + '</span><span class="chip gray">Grade ' + esc(s.grade) + '</span><span class="chip gray">' + esc(s.sex) + '</span></div><div class="small muted" style="margin-top:6px">LRN ' + esc(s.lrn) + (s.levelSince ? ' · level since ' + esc(P.fmtDate(s.levelSince)) : '') + '</div></div>' +
-        '<div class="row"><button class="btn soft sm" data-lv>' + P.icon('trending', 16) + ' Change level</button><button class="btn soft sm" data-rs>' + P.icon('refresh', 16) + ' Restart Day 1</button><button class="btn soft sm" data-pin>' + P.icon('key', 16) + ' Reset PIN</button><button class="btn soft sm" data-ph>' + P.icon('phone', 16) + ' Reset phone</button><button class="btn soft sm" data-ed>' + P.icon('edit', 16) + ' Edit</button></div></div>' +
+        '<div class="row"><button class="btn soft sm" data-lv>' + P.icon('trending', 16) + ' Change level</button><button class="btn soft sm" data-rs>' + P.icon('refresh', 16) + ' Restart Day 1</button><button class="btn soft sm" data-pin>' + P.icon('key', 16) + ' Reset PIN</button><button class="btn soft sm" data-ph>' + P.icon('phone', 16) + ' Reset phone</button>' + (s.recSet ? '<button class="btn soft sm" data-rr>' + P.icon('key', 16) + ' Reset PIN recovery</button>' : '') + '<button class="btn soft sm" data-ed>' + P.icon('edit', 16) + ' Edit</button></div></div>' +
+        '<div class="small muted" style="margin-top:6px">' + P.icon('key', 14) + ' PIN recovery: ' + (s.recSet ? 'set up ✓' : 'not set up') + (s.birth ? ' · Birthday on record: ' + esc(P.fmtDate(s.birth + 'T00:00:00')) : '') + '</div>' +
         '<div class="small muted" style="margin-top:6px">' + P.icon('phone', 14) + ' Phone: ' + (s.device ? esc(s.deviceInfo || 'registered') + ' · ID …' + esc(P.shortDev(s.device)) : 'not registered yet') + (Number(s.cycle) ? ' · <b>Round ' + (Number(s.cycle) + 1) + '</b> (restarted ' + esc(P.fmtDate(s.cycleAt)) + ')' : '') + '</div>' +
         (offline ? '<div class="note" style="margin-top:10px">Offline: showing summary only. Connect to see written answers and recordings.</div>' : '') +
         '<div class="grid g4" style="margin-top:12px">' + kpi(x.doneDays, 'Pearls done') + kpi(x.avg != null ? x.avg + '%' : '—', 'Avg quiz') + kpi(x.audio + (x.live ? ' + ' + x.live + ' live' : ''), 'Recordings') + kpi((pp.pre != null ? pp.pre + '%' : '—') + ' → ' + (pp.post != null ? pp.post + '%' : '—'), 'Pre → Post') + '</div>';
@@ -389,6 +398,7 @@
       m.querySelector('[data-rs]').onclick = function () { restartDialog([s], function () { m.close(); body(); }); };
       m.querySelector('[data-ph]').onclick = function () { resetPhone([s], function () { m.close(); }); };
       m.querySelector('[data-ed]').onclick = function () { m.close(); editStudent(s); };
+      var rr = m.querySelector('[data-rr]'); if (rr) rr.onclick = function () { P.confirm('Clear ' + esc(P.name(s)) + '’s PIN recovery answer? They can set it up again after logging in. (Use this if they forgot their answer.)', 'Clear').then(function (ok) { if (ok) P.api('resetRecovery', { lrns: [s.lrn] }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('PIN recovery cleared ✓', 'ok'); }).catch(function (e) { P.toast(e.message, 'bad'); }); }); };
       P.$$('[data-audio]', m).forEach(function (b) { b.onclick = function () { playAudio(b); }; });
       P.$$('[data-fb]', m).forEach(function (f) { bindFeedback(f, det); });
       P.$$('[data-gr]', m).forEach(function (b) { b.onclick = function () { var r = det.results.find(function (x) { return x.id === b.dataset.gr; }); gradeResult(s, r, function () { m.close(); studentModal(lrn); }); }; });
@@ -542,11 +552,12 @@
     var isNew = !s; s = s || { level: 'Beginner', section: T.f.section || '' };
     var f = function (k, l, extra) { return '<div class="field"><label class="f">' + l + '</label><input class="in" id="e_' + k + '" value="' + esc(s[k] || '') + '" ' + (extra || '') + '></div>'; };
     var m = P.modal(isNew ? 'Add learner' : 'Edit learner', f('lrn', 'LRN', isNew ? 'inputmode="numeric"' : 'disabled') + '<div class="grid g3">' + f('last', 'Last name') + f('first', 'First name') + f('middle', 'Middle name') + '</div><div class="grid g3"><div class="field"><label class="f">Sex</label><select class="in" id="e_sex"><option ' + (s.sex === 'M' ? 'selected' : '') + '>M</option><option ' + (s.sex === 'F' ? 'selected' : '') + '>F</option></select></div>' + f('grade', 'Grade') + f('section', 'Section', 'list="secs"') + '</div><datalist id="secs">' + P.sections().map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</datalist>' +
+      '<div class="field"><label class="f">Birthday (used to verify “Forgot my PIN”)</label><input class="in" type="date" id="e_birth" value="' + esc(s.birth || '') + '"></div>' +
       '<div class="field"><label class="f">Reading level</label><select class="in" id="e_level">' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (s.level === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></div>' +
       (isNew ? '' : '<label class="check"><input type="checkbox" id="e_active" ' + (s.active !== false ? 'checked' : '') + '> Active in the program</label>'), { foot: '<button class="btn" id="sv">Save</button>' });
     m.querySelector('#sv').onclick = function (e) {
       var v = function (k) { var el = m.querySelector('#e_' + k); return el ? el.value.trim() : ''; };
-      var o = { lrn: isNew ? v('lrn').replace(/\D/g, '') : s.lrn, last: v('last').toUpperCase(), first: v('first').toUpperCase(), middle: v('middle').toUpperCase(), sex: v('sex'), grade: v('grade'), section: v('section'), level: v('level') };
+      var o = { lrn: isNew ? v('lrn').replace(/\D/g, '') : s.lrn, last: v('last').toUpperCase(), first: v('first').toUpperCase(), middle: v('middle').toUpperCase(), sex: v('sex'), grade: v('grade'), section: v('section'), level: v('level'), birth: v('birth') };
       if (!isNew) o.active = m.querySelector('#e_active').checked;
       if (!o.lrn || !o.last || !o.first) return P.toast('LRN, last name and first name are required.');
       if (isNew && P.state.students.some(function (x) { return x.lrn === o.lrn; })) return P.toast('That LRN already exists.');
@@ -555,13 +566,13 @@
     };
   }
   function importDialog() {
-    var m = P.modal('Import learners', '<p class="small">Copy rows from Excel or Google Sheets and paste below. Columns in this order:</p><p class="kbd small">LRN · Last name · First name · Middle name · Sex · Grade · Section · Level</p><p class="small muted">Level can be Beginner/Intermediate/Advanced or Emerging/Developing/At Grade Level. Existing LRNs will be updated. A header row is skipped automatically.</p><textarea class="in" id="paste" style="min-height:200px" placeholder="123456789012	DELA CRUZ	JUAN	SANTOS	M	11	11-HUMSS A	Beginner"></textarea><div id="prev" class="small"></div>', { wide: true, foot: '<button class="btn ghost" id="pv">Preview</button><button class="btn" id="go" disabled>Import</button>' });
+    var m = P.modal('Import learners', '<p class="small">Copy rows from Excel or Google Sheets and paste below. Columns in this order:</p><p class="kbd small">LRN · Last name · First name · Middle name · Sex · Grade · Section · Level · Birthday (optional)</p><p class="small muted">Level can be Beginner/Intermediate/Advanced or Emerging/Developing/At Grade Level. Existing LRNs will be updated. A header row is skipped automatically.</p><textarea class="in" id="paste" style="min-height:200px" placeholder="123456789012	DELA CRUZ	JUAN	SANTOS	M	11	11-HUMSS A	Beginner"></textarea><div id="prev" class="small"></div>', { wide: true, foot: '<button class="btn ghost" id="pv">Preview</button><button class="btn" id="go" disabled>Import</button>' });
     var parsed = [];
     var parse = function () {
       var lv = function (x) { x = String(x || '').toLowerCase(); if (/adv|grade level|at grade/.test(x)) return 'Advanced'; if (/int|dev/.test(x)) return 'Intermediate'; return 'Beginner'; };
       parsed = m.querySelector('#paste').value.split(/\r?\n/).map(function (l) { return l.split(/\t|,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(function (c) { return c.replace(/^"|"$/g, '').trim(); }); })
         .filter(function (c) { return c[0] && /\d{6,}/.test(c[0].replace(/\D/g, '')); })
-        .map(function (c) { return { lrn: c[0].replace(/\D/g, ''), last: (c[1] || '').toUpperCase(), first: (c[2] || '').toUpperCase(), middle: (c[3] || '').toUpperCase(), sex: /^f/i.test(c[4] || '') ? 'F' : 'M', grade: c[5] || '', section: c[6] || '', level: lv(c[7]) }; });
+        .map(function (c) { return { lrn: c[0].replace(/\D/g, ''), last: (c[1] || '').toUpperCase(), first: (c[2] || '').toUpperCase(), middle: (c[3] || '').toUpperCase(), sex: /^f/i.test(c[4] || '') ? 'F' : 'M', grade: c[5] || '', section: c[6] || '', level: lv(c[7]), birth: c[8] || '' }; });
       m.querySelector('#prev').innerHTML = parsed.length ? '<p><b>' + parsed.length + '</b> learner(s) found. First rows:</p><div class="tbl-wrap"><table class="tbl">' + parsed.slice(0, 6).map(function (s) { return '<tr><td>' + esc(s.lrn) + '</td><td>' + esc(P.name(s)) + '</td><td>' + esc(s.sex) + '</td><td>' + esc(s.section) + '</td><td>' + P.lvChip(s.level) + '</td></tr>'; }).join('') + '</table></div>' : '<p style="color:var(--bad)">No valid rows found. Check that the first column is the LRN.</p>';
       m.querySelector('#go').disabled = !parsed.length;
     };
@@ -576,23 +587,33 @@
   function tTests(root) {
     var res = T.dash.results || [], cnt = P.groupBy(res, function (r) { return r.assessmentId; });
     var list = P.state.assessments;
-    var h = '<div class="row between" style="margin-bottom:12px"><div><p class="small muted" style="margin:0">Pre-test, post-test, releveling exams, monthly long quizzes and more. Learners see a test only when it is <b>Open</b>.</p></div><button class="btn" data-new>＋ New test</button></div>';
+    var h = '<div class="row between" style="margin-bottom:12px"><div><p class="small muted" style="margin:0">Pre-test, post-test, releveling exams, monthly long quizzes and more. Learners see a test only when it is <b>Open</b> — and, if you set them, only between its opening and closing times.</p></div><div class="row"><button class="btn soft" data-imp>⇪ Import test from a file</button><button class="btn" data-new>＋ New test</button></div></div>';
     h += list.length ? '<div class="grid g2">' + list.map(function (A) {
       var n = (cnt[A.id] || []).length, items = P.assessmentItems(A);
       return '<div class="card"><div class="row between"><span class="chip gray">' + esc(TYPE_LBL[A.type] || A.type) + '</span><label class="check small"><input type="checkbox" data-open="' + esc(A.id) + '" ' + (A.open ? 'checked' : '') + '> Open to learners</label></div><h3 style="margin:8px 0 4px">' + esc(A.title) + '</h3>' +
-        '<div class="small muted">' + items.length + ' items · ' + P.sum(items.map(function (i) { return Number(i.pts) || 1; })) + ' pts · For: ' + esc((A.levels || ['ALL']).join(', ')) + (A.type === 'releveling' ? ' · ' + esc(A.fromLevel) + ' → ' + esc(A.toLevel) + ' at ' + (A.passPct || 75) + '%' : '') + '</div>' +
+        '<div class="small muted">' + items.length + ' items · ' + P.sum(items.map(function (i) { return Number(i.pts) || 1; })) + ' pts · For: ' + esc((A.levels || ['ALL']).join(', ')) + (A.type === 'releveling' ? ' · ' + esc(A.fromLevel) + ' → ' + esc(A.toLevel) + ' at ' + (A.passPct || 75) + '%' : '') + '</div>' + windowLine(A) +
         '<div class="row" style="margin-top:10px"><button class="btn sm" data-res="' + esc(A.id) + '">Results (' + n + ')</button><button class="btn soft sm" data-ed="' + esc(A.id) + '">Edit</button><button class="btn soft sm" data-dup="' + esc(A.id) + '">Duplicate</button><button class="btn ghost sm" data-del="' + esc(A.id) + '">Delete</button></div></div>';
     }).join('') + '</div>' : '<div class="empty"><div class="e">📝</div>No tests yet.</div>';
     root.innerHTML = h;
     var find = function (id) { return P.state.assessments.find(function (a) { return a.id === id; }); };
+    P.$('[data-imp]', root).onclick = function () { P.Import.dialog(function (A) { builder(A); }); };
     P.$('[data-new]', root).onclick = function () { builder({ id: '', title: '', type: 'pre', levels: ['ALL'], open: false, passPct: S().passPct || 75, timeMin: 0, instructions: '', sections: [{ title: 'Part I', passage: '', items: [] }] }); };
     P.$$('[data-ed]', root).forEach(function (b) { b.onclick = function () { builder(JSON.parse(JSON.stringify(find(b.dataset.ed)))); }; });
     P.$$('[data-dup]', root).forEach(function (b) { b.onclick = function () { var c = JSON.parse(JSON.stringify(find(b.dataset.dup))); c.id = ''; c.title += ' (copy)'; c.open = false; if (c.type === 'pre') c.type = 'post', c.title = c.title.replace(/Pre-Test/i, 'Post-Test'); builder(c); }; });
     P.$$('[data-del]', root).forEach(function (b) { b.onclick = function () { P.confirm('Delete this test? Results already submitted stay in the database.', 'Delete', true).then(function (ok) { if (ok) P.api('deleteAssessment', { id: b.dataset.del }).then(function () { return P.pull(); }).then(body).catch(function (e) { P.toast(e.message, 'bad'); }); }); }; });
-    P.$$('[data-open]', root).forEach(function (c) { c.onchange = function () { var A = find(c.dataset.open); A.open = c.checked; P.api('saveAssessment', { assessment: A }).then(function () { return P.pull(); }).then(function () { P.toast(A.open ? 'Test is now open to learners' : 'Test closed', 'ok'); }).catch(function (e) { c.checked = !c.checked; P.toast(e.message, 'bad'); }); }; });
+    P.$$('[data-open]', root).forEach(function (c) { c.onchange = function () { var A = find(c.dataset.open); A.open = c.checked; P.api('saveAssessment', { assessment: A }).then(function () { return P.pull(); }).then(function () { var ts = P.testState(A); P.toast(!A.open ? 'Test closed' : ts === 'soon' ? 'Scheduled — opens ' + P.fmtWhen(new Date(A.opensIso)) : ts === 'ended' ? 'Open, but its closing time has passed. Edit the test to change it.' : 'Test is now open to learners', 'ok'); body(); }).catch(function (e) { c.checked = !c.checked; P.toast(e.message, 'bad'); }); }; });
     P.$$('[data-res]', root).forEach(function (b) { b.onclick = function () { resultsView(find(b.dataset.res)); }; });
   }
 
+  function isoToLocal(iso) { if (!iso) return ''; var d = new Date(iso); if (isNaN(d)) return ''; return P.ymd(d) + 'T' + P.hm(d); }
+  function windowLine(A) {
+    if (!A.opensIso && !A.closesIso) return '';
+    var ts = P.testState(A), lbl = { off: ['gray', 'Not open'], soon: ['warn', 'Scheduled'], ended: ['bad', 'Closed (time ended)'], open: ['ok', 'Open now'] }[ts];
+    return '<div class="small" style="margin-top:6px"><span class="chip ' + lbl[0] + '">' + lbl[1] + '</span> ' + (A.opensIso ? P.icon('clock', 13) + ' Opens ' + esc(P.fmtDate(A.opensIso, true)) : '') + (A.closesIso ? ' · Closes ' + esc(P.fmtDate(A.closesIso, true)) : '') + '</div>';
+  }
+  function skillSel(attr, val, withDefault) {
+    return '<select class="in" style="max-width:220px" ' + attr + '>' + (withDefault ? '<option value="">' + esc(withDefault) + '</option>' : '') + P.SKILLS.map(function (k) { return '<option value="' + k[0] + '" ' + (val === k[0] ? 'selected' : '') + '>' + esc(k[1]) + '</option>'; }).join('') + '<option value="none" ' + (val === 'none' ? 'selected' : '') + '>Not a reading skill (spelling, fluency, writing…)</option></select>';
+  }
   function setPath(o, path, v) { var ks = path.split('.'), x = o; for (var i = 0; i < ks.length - 1; i++) x = x[ks[i]]; x[ks[ks.length - 1]] = v; }
   function builder(A) {
     var m = P.modal(A.id ? 'Edit test' : 'New test', '', { wide: true, sticky: true, foot: '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="bsave">Save test</button>' });
@@ -601,15 +622,20 @@
         '<div class="field"><label class="f">Who takes this test?</label><div class="row">' + ['ALL'].concat(P.LEVELS).map(function (l) { return '<label class="check small"><input type="checkbox" data-lvl="' + l + '" ' + ((A.levels || []).indexOf(l) >= 0 ? 'checked' : '') + '> ' + (l === 'ALL' ? 'All learners' : esc(l)) + '</label>'; }).join('') + '</div></div>' +
         '<div class="grid g3"><div class="field"><label class="f">Passing %</label><input class="in" type="number" data-k="passPct" data-num value="' + esc(A.passPct || 75) + '"></div><div class="field"><label class="f">Time limit (minutes, 0 = none)</label><input class="in" type="number" data-k="timeMin" data-num value="' + esc(A.timeMin || 0) + '"></div>' +
         (A.type === 'releveling' ? '<div class="field"><label class="f">Promote from → to</label><div class="row" style="flex-wrap:nowrap"><select class="in" data-k="fromLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.fromLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select><select class="in" data-k="toLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.toLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div></div>' : '') + '</div>' +
+        '<div class="grid g2"><div class="field"><label class="f">Opens on (date & time, optional)</label><input class="in" type="datetime-local" data-win="opens" value="' + esc(isoToLocal(A.opensIso)) + '"></div><div class="field"><label class="f">Closes on (date & time, optional)</label><input class="in" type="datetime-local" data-win="closes" value="' + esc(isoToLocal(A.closesIso)) + '"></div></div>' +
+        '<p class="tiny muted" style="margin-top:-6px">Tick <b>Open to learners</b> as well. Learners see “Opens …” before the opening time; a test still in progress is submitted automatically at the closing time. Work finished late (e.g. sent later from offline phones) is flagged.</p>' +
+        '<div class="field"><label class="f">Parts counted in the Percentage Score <span class="tiny muted">(none ticked = all parts)</span></label><div class="row">' + (A.sections || []).map(function (sec, si) { return '<label class="check small"><input type="checkbox" data-ssec="' + si + '" ' + ((A.scoreSecs || []).map(Number).indexOf(si) >= 0 ? 'checked' : '') + '> ' + esc(sec.title || 'Part ' + (si + 1)) + '</label>'; }).join('') + '</div><div class="tiny muted">' + (function () { var it = P.scoreItems(A), tp = P.sum(it.map(function (i) { return Number(i.pts) || 1; })); return 'Counted now: <b>' + it.length + ' items</b> (' + tp + ' pts) → Percentage Score = correct ÷ ' + tp + ' × 100'; })() + '</div></div>' +
         '<div class="field"><label class="f">Instructions for learners</label><textarea class="in" data-k="instructions" style="min-height:60px">' + esc(A.instructions || '') + '</textarea></div>';
       (A.sections || []).forEach(function (sec, si) {
         h += '<div class="card flat" style="margin:12px 0;background:#FFFAFD"><div class="row"><input class="in grow" data-k="sections.' + si + '.title" value="' + esc(sec.title || '') + '" placeholder="Section title"><button class="btn ghost xs" data-delsec="' + si + '">Remove section</button></div>' +
+          '<div class="row" style="margin-top:8px"><label class="small"><b>Skill area of this part</b></label>' + skillSel('data-secskill="' + si + '"', sec.skill || '', 'Auto (from the title): ' + (P.guessSkill(sec.title) ? P.skillName(P.guessSkill(sec.title)) : 'none')) + '</div>' +
           '<label class="f" style="margin-top:8px">Reading passage for this section (optional)</label><textarea class="in" data-k="sections.' + si + '.passage" style="min-height:70px">' + esc(sec.passage || '') + '</textarea>';
         (sec.items || []).forEach(function (it, ii) {
           var p = 'sections.' + si + '.items.' + ii + '.';
           h += '<div class="item-edit"><div class="row"><b class="small">' + (ii + 1) + '.</b><select class="in" style="max-width:170px" data-k="' + p + 'type" data-re>' + [['mcq', 'Multiple choice'], ['short', 'Short answer'], ['essay', 'Essay / paragraph'], ['spelling', 'Spelling (dictation)'], ['oral', 'Oral reading (record)']].map(function (t) { return '<option value="' + t[0] + '" ' + (it.type === t[0] ? 'selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select><label class="small">Points</label><input class="in" style="max-width:70px" type="number" data-num data-k="' + p + 'pts" value="' + esc(it.pts || 1) + '"><span class="grow"></span><button class="icon-btn" data-mv="' + si + ',' + ii + ',-1">↑</button><button class="icon-btn" data-mv="' + si + ',' + ii + ',1">↓</button><button class="icon-btn" data-delit="' + si + ',' + ii + '">🗑</button></div>' +
             '<input class="in" style="margin-top:6px" data-k="' + p + 'q" value="' + esc(it.q || '') + '" placeholder="Question / instruction">';
-          if (it.type === 'mcq') h += '<div class="grid g2" style="margin-top:6px">' + [0, 1, 2, 3].map(function (k) { var L = 'ABCD'.charAt(k); return '<div class="row" style="flex-wrap:nowrap"><label class="check"><input type="radio" name="ans' + si + '_' + ii + '" data-ans="' + p + '" value="' + L + '" ' + (it.ans === L ? 'checked' : '') + '><b>' + L + '</b></label><input class="in" data-k="' + p + 'opts.' + k + '" value="' + esc((it.opts || [])[k] || '') + '"></div>'; }).join('') + '</div>';
+          h += '<div class="row" style="margin-top:6px"><span class="tiny muted">Skill</span>' + skillSel('data-itskill="' + si + ',' + ii + '"', it.skill || '', 'Same as the part') + '</div>';
+          if (it.type === 'mcq') h += '<div class="grid g2" style="margin-top:6px">' + Array.apply(null, { length: Math.max(4, (it.opts || []).length) }).map(function (_, k) { var L = 'ABCDEFGH'.charAt(k); return '<div class="row" style="flex-wrap:nowrap"><label class="check"><input type="radio" name="ans' + si + '_' + ii + '" data-ans="' + p + '" value="' + L + '" ' + (it.ans === L ? 'checked' : '') + '><b>' + L + '</b></label><input class="in" data-k="' + p + 'opts.' + k + '" value="' + esc((it.opts || [])[k] || '') + '"></div>'; }).join('') + '</div>';
           if (it.type === 'spelling') h += '<input class="in" style="margin-top:6px" data-k="' + p + 'word" value="' + esc(it.word || '') + '" placeholder="Word to spell (the app reads it aloud)">';
           if (it.type === 'short') h += '<input class="in" style="margin-top:6px" data-k="' + p + 'accept" value="' + esc(it.accept || '') + '" placeholder="Accepted answers, separated by commas (checked automatically)">';
           if (it.type === 'short' || it.type === 'essay') h += '<input class="in" style="margin-top:6px" data-k="' + p + 'keywords" value="' + esc(it.keywords || '') + '" placeholder="Expected ideas/keywords, separated by commas (used to suggest a score)">';
@@ -623,6 +649,10 @@
         el.oninput = el.onchange = function () { var v = el.hasAttribute('data-num') ? Number(el.value) : el.value; if (/\.opts\.\d$/.test(el.dataset.k)) { var base = el.dataset.k.replace(/\.opts\.\d$/, ''); var it = base.split('.').reduce(function (o, k) { return o[k]; }, A); it.opts = it.opts || ['', '', '', '']; } setPath(A, el.dataset.k, v); if (el.hasAttribute('data-re') || el.dataset.k === 'type') paint(); };
       });
       P.$$('[data-ans]', m).forEach(function (r) { r.onchange = function () { setPath(A, r.dataset.ans + 'ans', r.value); }; });
+      P.$$('[data-win]', m).forEach(function (el) { el.onchange = function () { var w = el.dataset.win; A[w + 'At'] = el.value; A[w + 'Iso'] = P.localToIso(el.value); }; });
+      P.$$('[data-ssec]', m).forEach(function (c) { c.onchange = function () { A.scoreSecs = P.$$('[data-ssec]', m).filter(function (x) { return x.checked; }).map(function (x) { return Number(x.dataset.ssec); }); paint(); }; });
+      P.$$('[data-secskill]', m).forEach(function (el) { el.onchange = function () { A.sections[el.dataset.secskill].skill = el.value; }; });
+      P.$$('[data-itskill]', m).forEach(function (el) { el.onchange = function () { var x = el.dataset.itskill.split(','); A.sections[x[0]].items[x[1]].skill = el.value; }; });
       P.$$('[data-lvl]', m).forEach(function (c) { c.onchange = function () { A.levels = P.$$('[data-lvl]', m).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.lvl; }); }; });
       P.$$('[data-addit]', m).forEach(function (b) { b.onclick = function () { A.sections[b.dataset.addit].items.push({ id: 'q' + P.uid(), type: 'mcq', q: '', opts: ['', '', '', ''], ans: 'A', pts: 1 }); paint(); }; });
       P.$$('[data-delit]', m).forEach(function (b) { b.onclick = function () { var x = b.dataset.delit.split(','); A.sections[x[0]].items.splice(x[1], 1); paint(); }; });
@@ -637,6 +667,7 @@
       if (!A.levels || !A.levels.length) A.levels = ['ALL'];
       var n = 0; A.sections.forEach(function (s) { s.items.forEach(function (it) { if (!it.id) it.id = 'q' + P.uid(); n++; }); });
       if (!n) return P.toast('Add at least one item.');
+      if (A.opensIso && A.closesIso && A.closesIso <= A.opensIso) return P.toast('The closing time must be after the opening time.');
       P.busy(e.target, true);
       P.api('saveAssessment', { assessment: A }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('Test saved ✓', 'ok'); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
@@ -653,17 +684,23 @@
   }
 
   function resultsView(A) {
+    P.toast('Loading results…');
+    P.api('testAnalysis', { ids: [A.id] }).then(function (r) { resultsView2(A, r.rows); }, function () { resultsView2(A, null); });
+  }
+  function resultsView2(A, arows) {
     var sm = {}; P.state.students.forEach(function (s) { sm[s.lrn] = s; });
+    var det = {}; (arows || []).forEach(function (x) { det[x.id] = P.Analysis.learner(x, A); });
     var rows = (T.dash.results || []).filter(function (r) { return r.assessmentId === A.id && sm[r.lrn] && (!T.f.section || sm[r.lrn].section === T.f.section); });
     var pass = Number(A.passPct) || 75;
-    var data = P.sortBy(rows.map(function (r) { var s = sm[r.lrn], rp = P.resultPct(r, A); return { r: r, s: s, rp: rp, passed: rp.pct >= pass }; }), function (o) { return (o.s.section || '') + P.name(o.s); });
+    var data = P.sortBy(rows.map(function (r) { var s = sm[r.lrn], rp = P.resultPct(r, A), d = det[r.id]; if (d && A.scoreSecs && A.scoreSecs.length) { rp = Object.assign({}, rp, { score: d.score, total: d.total, pct: d.pct, scorePending: d.pending > 0 }); } else rp.scorePending = rp.pendingManual; return { r: r, s: s, rp: rp, ip: P.interp(rp.pct), passed: rp.pct >= pass }; }), function (o) { return (o.s.section || '') + P.name(o.s); });
     var vis = visibleStudents().filter(function (s) { return s.active !== false && ((A.levels || []).indexOf('ALL') >= 0 || (A.levels || []).indexOf(s.level) >= 0); });
     var notYet = vis.filter(function (s) { return !rows.some(function (r) { return r.lrn === s.lrn; }); });
     var h = '<div class="row" style="margin-bottom:10px"><span class="chip gray">' + esc(TYPE_LBL[A.type]) + '</span><span class="small">' + data.length + ' submitted · ' + notYet.length + ' not yet · passing ' + pass + '%</span><span class="grow"></span>' +
       (A.type === 'releveling' ? '<button class="btn ok sm" id="promote">⬆ Apply results: promote passers, restart others from Day 1</button>' : '') +
-      (A.type === 'pre' ? '<button class="btn ok sm" id="place">🎯 Apply level placement</button>' : '') + '<button class="btn soft sm" id="prt">🖨 Print</button></div>';
-    h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Learner</th><th>Section</th><th>Level</th><th class="c">Auto</th><th class="c">Total</th><th class="c">%</th><th class="c">Status</th><th></th></tr></thead><tbody>' +
-      data.map(function (o) { return '<tr><td><span class="name" data-stu="' + esc(o.s.lrn) + '">' + esc(P.name(o.s)) + '</span></td><td>' + esc(o.s.section) + '</td><td>' + P.lvChip(o.r.level || o.s.level) + '</td><td class="c">' + esc(o.r.autoScore) + '/' + esc(o.r.autoTotal) + '</td><td class="c">' + o.rp.score + '/' + o.rp.total + '</td><td class="c"><b>' + o.rp.pct + '%</b></td><td class="c">' + (o.rp.pendingManual ? '<span class="chip warn">to check</span>' : o.passed ? '<span class="chip ok">Passed</span>' : '<span class="chip bad">Below</span>') + '</td><td><button class="btn xs soft" data-chk="' + esc(o.r.id) + '">Check</button></td></tr>'; }).join('') +
+      (A.type === 'pre' ? '<button class="btn ok sm" id="place">🎯 Apply level placement</button>' : '') + '<button class="btn soft sm" id="prt">🖨 Print</button></div>' +
+      '<div class="row" style="margin-bottom:10px"><button class="btn sm" id="ia" ' + (arows ? '' : 'disabled title="Needs internet"') + '>📊 Item analysis</button><button class="btn sm" id="skp" ' + (arows ? '' : 'disabled') + '>🧠 Reading skills profile</button><button class="btn sm" id="ivp" ' + (arows ? '' : 'disabled') + '>🩹 Intervention plan</button><span class="tiny muted">Percentage Score = correct ÷ ' + P.sum(P.scoreItems(A).map(function (i) { return Number(i.pts) || 1; })) + ' × 100 · Interpretation: ' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL standard') + '</span></div>';
+    h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Learner</th><th>Section</th><th>Level</th><th class="c">Auto</th><th class="c">Score</th><th class="c">%</th><th>Comprehension level</th><th class="c">Status</th><th></th></tr></thead><tbody>' +
+      data.map(function (o) { return '<tr><td><span class="name" data-stu="' + esc(o.s.lrn) + '">' + esc(P.name(o.s)) + '</span></td><td>' + esc(o.s.section) + '</td><td>' + P.lvChip(o.r.level || o.s.level) + '</td><td class="c">' + esc(o.r.autoScore) + '/' + esc(o.r.autoTotal) + '</td><td class="c">' + o.rp.score + '/' + o.rp.total + '</td><td class="c"><b>' + o.rp.pct + '%</b></td><td><b class="small">' + esc(o.ip.name) + '</b></td><td class="c">' + (o.rp.pendingManual ? '<span class="chip warn">to check</span>' : o.passed ? '<span class="chip ok">Passed</span>' : '<span class="chip bad">Below</span>') + String(o.r.flags || '').split(',').filter(Boolean).map(function (f) { return ' <span class="chip ' + (f === 'late' || f === 'early' ? 'bad' : 'gray') + '" title="' + esc({ late: 'Finished after the closing time', early: 'Finished before the opening time (phone clock?)', 'auto-submitted': 'Submitted automatically' }[f] || f) + '">' + esc(f) + '</span>'; }).join('') + '</td><td><button class="btn xs soft" data-chk="' + esc(o.r.id) + '">Check</button></td></tr>'; }).join('') +
       '</tbody></table></div>' + (notYet.length ? '<details style="margin-top:10px"><summary class="small">Not yet taken (' + notYet.length + ')</summary><p class="small">' + notYet.map(function (s) { return esc(P.name(s)) + ' (' + esc(s.section) + ')'; }).join('; ') + '</p></details>' : '');
     var m = P.modal('Results: ' + esc(A.title), h, { wide: true });
     bindStu(m);
@@ -689,13 +726,17 @@
     };
     var pl = P.$('#place', m);
     if (pl) pl.onclick = function () {
-      var b = S().placement || { Intermediate: 50, Advanced: 80 };
-      var ch = data.map(function (o) { var lv = o.rp.pct >= b.Advanced ? 'Advanced' : o.rp.pct >= b.Intermediate ? 'Intermediate' : 'Beginner'; return { s: o.s, lv: lv, pct: o.rp.pct }; }).filter(function (x) { return x.lv !== x.s.level; });
-      P.confirm('Placement bands: Advanced ≥ ' + b.Advanced + '%, Intermediate ≥ ' + b.Intermediate + '%, otherwise Beginner (change in Settings).<br><b>' + ch.length + '</b> learner(s) will change level. Continue?', 'Apply').then(function (ok) {
-        if (!ok || !ch.length) return; P.api('setLevels', { changes: ch.map(function (x) { return { lrn: x.s.lrn, level: x.lv, reason: 'Placement from ' + A.title + ' (' + x.pct + '%)' }; }) }).then(function () { return P.pull(); }).then(function () { P.toast('Placement applied ✓', 'ok'); m.close(); body(); }).catch(function (e) { P.toast(e.message, 'bad'); });
+      var bands = P.interpCfg().bands.slice().sort(function (a, b) { return a.min - b.min; });
+      var ch = data.filter(function (o) { return !o.rp.scorePending; }).map(function (o) { return { s: o.s, lv: o.ip.level || 'Beginner', pct: o.rp.pct, nm: o.ip.name }; }).filter(function (x) { return x.lv !== x.s.level; });
+      P.confirm('Placement by the ' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL') + ' interpretation: ' + bands.map(function (b, i) { return esc(b.name) + ' (' + b.min + '–' + (bands[i + 1] ? bands[i + 1].min - 1 : 100) + '%) → ' + esc(b.level); }).join('; ') + '.<br><b>' + ch.length + '</b> learner(s) will change level. Continue?', 'Apply').then(function (ok) {
+        if (!ok || !ch.length) return; P.api('setLevels', { changes: ch.map(function (x) { return { lrn: x.s.lrn, level: x.lv, reason: 'Placement from ' + A.title + ' (' + x.pct + '% · ' + x.nm + ')' }; }) }).then(function () { return P.pull(); }).then(function () { P.toast('Placement applied ✓', 'ok'); m.close(); body(); }).catch(function (e) { P.toast(e.message, 'bad'); });
       });
     };
     P.$('#prt', m).onclick = function () { P.Reports.open('testResults', { A: A, data: data }); };
+    var scope = { section: T.f.section };
+    P.$('#ia', m).onclick = function () { P.Reports.open('itemAnalysis', { A: A, rows: arows, section: scope.section }); };
+    P.$('#skp', m).onclick = function () { skillsReport(A); };
+    P.$('#ivp', m).onclick = function () { P.Reports.open('intervention', { A: A, rows: arows, section: scope.section }); };
   }
 
   /* ---------------- MATERIALS ---------------- */
@@ -704,9 +745,9 @@
     var list = P.lessonsFor(lv), extras = P.state.lessons.filter(function (l) { return l.kind === 'extra' && (l.level === lv || l.level === 'ALL'); });
     var h = '<div class="row between" style="margin-bottom:12px"><div><p class="small muted" style="margin:0">Six-part PEARL format: news title, vocabulary, definitions & examples, passage, comprehension questions, discussion questions.</p></div><div class="row"><button class="btn sm" data-new>＋ New daily lesson</button><button class="btn soft sm" data-extra>＋ Extra reading</button><button class="btn ghost sm" data-more>⋯ Import / export</button></div></div>' +
       '<div class="seg" style="margin-bottom:10px">' + P.LEVELS.map(function (l) { return '<button data-ml="' + l + '" class="' + (l === lv ? 'on' : '') + '">' + esc(l) + ' (' + P.lessonsFor(l).length + ')</button>'; }).join('') + '</div>' +
-      '<div class="note info small" style="margin-bottom:10px">Released to learners: <b>Days 1–' + esc(S().releasedDay) + '</b> · Unlock mode: <b>' + (S().unlockMode === 'open' ? 'all released days open' : 'one day after another') + '</b>' + (isAdmin() ? ' · <a href="#" data-gos>change in Settings</a>' : '') + '</div>';
+      '<div class="note info small" style="margin-bottom:10px">Released to learners: <b>Days 1–' + P.releasedDay() + '</b>' + (P.isAuto() ? ' (automatic schedule' + (P.dayOpensAt(P.releasedDay() + 1) ? '; Day ' + (P.releasedDay() + 1) + ' opens ' + esc(P.fmtWhen(P.dayOpensAt(P.releasedDay() + 1))) : '') + ')' : '') + ' · Unlock mode: <b>' + (S().unlockMode === 'open' ? 'all released days open' : 'one day after another') + '</b>' + (Number(S().maxPerDay) ? ' · max <b>' + esc(S().maxPerDay) + '</b> per day' : '') + (isAdmin() ? ' · <a href="#" data-gos>change in Settings</a>' : '') + '</div>';
     h += list.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Day</th><th>Week</th><th>News title</th><th class="c">Words</th><th class="c">Quiz</th><th class="c">Discussion</th><th></th></tr></thead><tbody>' + list.map(function (L) {
-      return '<tr class="lv-' + esc(lv) + '"><td><b>' + esc(L.day) + '</b></td><td>' + esc(L.week) + '</td><td>' + esc(L.title) + (Number(L.day) > Number(S().releasedDay) ? ' <span class="chip gray">not yet released</span>' : '') + '</td><td class="c">' + (L.vocab || []).length + '</td><td class="c">' + (L.questions || []).length + '</td><td class="c">' + (L.discussion || []).length + '</td><td style="white-space:nowrap"><button class="btn xs soft" data-view="' + esc(L.id) + '">Preview</button> <button class="btn xs" data-edit="' + esc(L.id) + '">Edit</button></td></tr>';
+      return '<tr class="lv-' + esc(lv) + '"><td><b>' + esc(L.day) + '</b></td><td>' + esc(L.week) + '</td><td>' + esc(L.title) + (Number(L.day) > P.releasedDay() ? ' <span class="chip gray">not yet released</span>' : '') + '</td><td class="c">' + (L.vocab || []).length + '</td><td class="c">' + (L.questions || []).length + '</td><td class="c">' + (L.discussion || []).length + '</td><td style="white-space:nowrap"><button class="btn xs soft" data-view="' + esc(L.id) + '">Preview</button> <button class="btn xs" data-edit="' + esc(L.id) + '">Edit</button></td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty"><div class="e">📚</div>No lessons for this level yet.' + (isAdmin() ? '<br><button class="btn sm" style="margin-top:10px" data-seed>Load the 120 PEARL lessons</button>' : '') + '</div>';
     if (extras.length) h += '<h3 style="margin-top:16px">Extra readings</h3><div class="tbl-wrap"><table class="tbl">' + extras.map(function (L) { return '<tr><td>' + esc(L.title) + '</td><td>' + esc(L.level === 'ALL' ? 'All levels' : L.level) + '</td><td><button class="btn xs" data-edit="' + esc(L.id) + '">Edit</button></td></tr>'; }).join('') + '</table></div>';
     root.innerHTML = h;
@@ -746,7 +787,7 @@
         '<div class="field"><label class="f">1. Daily News Title</label><input class="in" data-k="title" value="' + esc(L.title) + '"></div><div class="grid g2"><div class="field"><label class="f">Author</label><input class="in" data-k="author" value="' + esc(L.author) + '"></div><div class="field"><label class="f">Source link</label><input class="in" data-k="link" value="' + esc(L.link) + '"></div></div>' +
         '<h3>2–3. Vocabulary words, definitions & examples</h3>' + (L.vocab || []).map(function (v, i) { var p = 'vocab.' + i + '.'; return '<div class="item-edit"><div class="grid g4"><input class="in" data-k="' + p + 'word" value="' + esc(v.word) + '" placeholder="Word"><input class="in" data-k="' + p + 'pos" value="' + esc(v.pos) + '" placeholder="Part of speech"><input class="in" data-k="' + p + 'ipa" value="' + esc(v.ipa) + '" placeholder="/pronunciation/"><button class="btn ghost xs" data-dv="' + i + '">Remove</button></div><input class="in" style="margin-top:6px" data-k="' + p + 'def" value="' + esc(v.def) + '" placeholder="Definition"><input class="in" style="margin-top:6px" data-k="' + p + 'ex" value="' + esc(v.ex) + '" placeholder="Example sentence"></div>'; }).join('') + '<button class="btn soft sm" data-av>＋ Add word</button>' +
         '<h3 style="margin-top:14px">4. Reading passage</h3><p class="tiny muted">Leave a blank line between paragraphs.</p><textarea class="in" id="pass" style="min-height:200px">' + esc((L.passage || []).join('\n\n')) + '</textarea>' +
-        '<h3 style="margin-top:14px">5. Comprehension questions</h3><p class="tiny muted">Cover Vocabulary, Literal, Inferential and Knowledge Construction.</p>' + (L.questions || []).map(function (q, i) { var p = 'questions.' + i + '.'; return '<div class="item-edit"><div class="row"><b>' + (i + 1) + '.</b><input class="in grow" data-k="' + p + 'q" value="' + esc(q.q) + '"><button class="icon-btn" data-dq="' + i + '">🗑</button></div><div class="grid g2" style="margin-top:6px">' + [0, 1, 2, 3].map(function (k) { var Lt = 'ABCD'.charAt(k); return '<div class="row" style="flex-wrap:nowrap"><label class="check"><input type="radio" name="la' + i + '" data-qa="' + i + '" value="' + Lt + '" ' + (q.ans === Lt ? 'checked' : '') + '><b>' + Lt + '</b></label><input class="in" data-k="' + p + 'opts.' + k + '" value="' + esc((q.opts || [])[k] || '') + '"></div>'; }).join('') + '</div><input class="in" style="margin-top:6px" data-k="' + p + 'why" value="' + esc(q.why || '') + '" placeholder="Why is this the answer? (optional — leave blank to let the app explain using the passage)">' + (!q.why && q.q ? '<div class="tiny muted" style="margin-top:4px">App explanation: ' + esc((P.Check.explain(L, i) || {}).why || '') + '</div>' : '') + '</div>'; }).join('') + '<button class="btn soft sm" data-aq>＋ Add question</button>' +
+        '<h3 style="margin-top:14px">5. Comprehension questions</h3><p class="tiny muted">Cover Vocabulary, Literal, Inferential and Knowledge Construction.</p>' + (L.questions || []).map(function (q, i) { var p = 'questions.' + i + '.'; return '<div class="item-edit"><div class="row"><b>' + (i + 1) + '.</b><input class="in grow" data-k="' + p + 'q" value="' + esc(q.q) + '"><button class="icon-btn" data-dq="' + i + '">🗑</button></div><div class="grid g2" style="margin-top:6px">' + [0, 1, 2, 3].map(function (k) { var Lt = 'ABCD'.charAt(k); return '<div class="row" style="flex-wrap:nowrap"><label class="check"><input type="radio" name="la' + i + '" data-qa="' + i + '" value="' + Lt + '" ' + (q.ans === Lt ? 'checked' : '') + '><b>' + Lt + '</b></label><input class="in" data-k="' + p + 'opts.' + k + '" value="' + esc((q.opts || [])[k] || '') + '"></div>'; }).join('') + '</div><input class="in" style="margin-top:6px" data-k="' + p + 'why" value="' + esc(q.why || '') + '" placeholder="Why is this the answer? (optional — leave blank to let the app explain using the passage)"><div class="row" style="margin-top:6px"><span class="tiny muted">Skill</span><select class="in" style="max-width:260px" data-k="' + p + 'skill"><option value="">Default for question ' + (i + 1) + ': ' + esc(P.skillName((S().skillMap || P.DEFAULT_SETTINGS.skillMap)[i] || 'rc')) + '</option>' + P.SKILLS.map(function (k) { return '<option value="' + k[0] + '" ' + (q.skill === k[0] ? 'selected' : '') + '>' + esc(k[1]) + '</option>'; }).join('') + '</select></div>' + (!q.why && q.q ? '<div class="tiny muted" style="margin-top:4px">App explanation: ' + esc((P.Check.explain(L, i) || {}).why || '') + '</div>' : '') + '</div>'; }).join('') + '<button class="btn soft sm" data-aq>＋ Add question</button>' +
         '<h3 style="margin-top:14px">6. Speaking / discussion questions</h3><p class="tiny muted">One question per line.</p><textarea class="in" id="disc" style="min-height:90px">' + esc((L.discussion || []).join('\n')) + '</textarea>';
       m.querySelector('.mb').innerHTML = h;
       P.$$('[data-k]', m).forEach(function (el) { el.oninput = el.onchange = function () { if (/\.opts\.\d$/.test(el.dataset.k)) { var q = L.questions[el.dataset.k.split('.')[1]]; q.opts = q.opts || ['', '', '', '']; } setPath(L, el.dataset.k, el.hasAttribute('data-num') ? Number(el.value) : el.value); }; });
@@ -781,11 +822,50 @@
       ['improved', '🚀', 'Most Improved Learners', 'Pre-test → post-test gains, or quiz-score trend.'],
       ['points', '⭐', 'Points Summary', 'Written tasks, audio tasks and monthly assessment points per learner.'],
       ['literacy', '📋', 'Literacy Assessment Summary', 'Learners per reading level by section and sex (current, pre-test or post-test).'],
-      ['releveling', '⬆', 'Releveling Report', 'Learners who moved between levels, with dates and reasons.']
+      ['releveling', '⬆', 'Releveling Report', 'Learners who moved between levels, with dates and reasons.'],
+      ['itemAnalysis', '📊', 'Item Analysis', 'Difficulty, discrimination, distractors and Retain / Revise / Reject for every item of a test.'],
+      ['skills', '🧠', 'Reading Skills Profile', 'Vocabulary, Literal, Inferential, Knowledge Construction and Reading Comprehension — pre-test vs post-test.'],
+      ['intervention', '🩹', 'Intervention Plan', 'Least-mastered skills and items, learners who need help, and suggested activities.'],
+      ['dailySkills', '📈', 'Daily Quiz Skills', 'Reading skills from the daily PEARL quizzes, per section.']
     ];
     root.innerHTML = filterBar() + '<p class="small muted">Reports open with your school letterhead, ready to print or save as PDF. The section/level filters above are applied.</p><div class="grid g2">' + reps.map(function (r) { return '<div class="card"><div class="row"><div style="font-size:1.8rem">' + r[1] + '</div><div class="grow"><h3 style="margin:0">' + esc(r[2]) + '</h3><div class="small muted">' + esc(r[3]) + '</div></div><button class="btn sm" data-rep="' + r[0] + '">Open</button></div></div>'; }).join('') + '</div>';
     bindFilters(root);
-    P.$$('[data-rep]', root).forEach(function (b) { b.onclick = function () { P.Reports.open(b.dataset.rep, { section: T.f.section, level: T.f.level, week: T.f.week }); }; });
+    P.$$('[data-rep]', root).forEach(function (b) {
+      b.onclick = function () {
+        var k = b.dataset.rep;
+        if (k === 'itemAnalysis' || k === 'intervention') return chooseTest('Choose a test', function (A) { loadAnalysis([A.id]).then(function (rows) { P.Reports.open(k, { A: A, rows: rows, section: T.f.section }); }); });
+        if (k === 'skills') return chooseTest('Choose a test', function (A) { skillsReport(A); });
+        P.Reports.open(k, { section: T.f.section, level: T.f.level, week: T.f.week, daily: (T.dash && T.dash.daily) || [] });
+      };
+    });
+  }
+  function loadAnalysis(ids) {
+    P.toast('Loading answers…');
+    return P.api('testAnalysis', { ids: ids }).then(function (r) { return r.rows; }).catch(function (e) { P.toast(e.network ? 'Item analysis needs internet.' : e.message, 'bad'); throw e; });
+  }
+  function chooseTest(title, cb) {
+    var res = (T.dash && T.dash.results) || [], cnt = P.groupBy(res, function (r) { return r.assessmentId; });
+    var list = P.state.assessments.filter(function (A) { return (cnt[A.id] || []).length; });
+    if (!list.length) return P.toast('No test has results yet.');
+    var m = P.modal(title, '<div class="stack">' + list.map(function (A) { return '<button class="btn soft block" style="justify-content:space-between" data-ct="' + esc(A.id) + '"><span>' + esc(A.title) + '</span><span class="chip gray">' + (cnt[A.id] || []).length + ' results</span></button>'; }).join('') + '</div>');
+    P.$$('[data-ct]', m).forEach(function (b) { b.onclick = function () { m.close(); cb(P.state.assessments.find(function (a) { return a.id === b.dataset.ct; })); }; });
+  }
+  /* skills profile: one test, or pre-test vs post-test */
+  function skillsReport(A) {
+    var res = (T.dash && T.dash.results) || [], cnt = P.groupBy(res, function (r) { return r.assessmentId; });
+    var others = P.state.assessments.filter(function (x) { return x.id !== A.id && (cnt[x.id] || []).length; });
+    var pref = others.find(function (x) { return A.type === 'pre' ? x.type === 'post' : A.type === 'post' ? x.type === 'pre' : false; });
+    var go = function (otherId) {
+      var B = otherId ? P.state.assessments.find(function (x) { return x.id === otherId; }) : null;
+      loadAnalysis(B ? [A.id, B.id] : [A.id]).then(function (rows) {
+        var a = { A: A, rows: rows.filter(function (r) { return r.assessmentId === A.id; }) }, b = B ? { A: B, rows: rows.filter(function (r) { return r.assessmentId === B.id; }) } : null;
+        var pre = a, post = b; if (b && (A.type === 'post' || B.type === 'pre')) { pre = b; post = a; }
+        P.Reports.open('skills', { pre: pre, post: post, section: T.f.section });
+      });
+    };
+    if (!others.length) return go(null);
+    var m = P.modal('Reading skills profile', '<p class="small">Test: <b>' + esc(A.title) + '</b></p><div class="field"><label class="f">Compare with (pre-test vs post-test)</label><select class="in" id="cmp"><option value="">— No comparison —</option>' + others.map(function (x) { return '<option value="' + esc(x.id) + '" ' + (pref && pref.id === x.id ? 'selected' : '') + '>' + esc(x.title) + '</option>'; }).join('') + '</select></div>', { foot: '<button class="btn" id="go2">Open report</button>' });
+    m.querySelector('#go2').onclick = function () { var v = m.querySelector('#cmp').value; m.close(); go(v); };
   }
   P.studentStats = studentStats; P.tIndex = index; P.tFiltered = filtered; P.prePost = prePost; P.flagTime = flagTime;
 
@@ -801,24 +881,24 @@
       '<div class="card"><h3>🐚 Program</h3>' + f('appName', 'App name') + f('programFull', 'Program full name') + f('tagline', 'Tagline') + '<div class="grid g2">' + f('watchName', 'Early-submission award name') + f('watchFull', 'What it stands for') + '</div>' +
       '<label class="f">Level names (shown with the level)</label><div class="grid g3">' + P.LEVELS.map(function (l) { return '<input class="in" data-alias="' + l + '" value="' + esc((s.levelAlias || {})[l] || '') + '" placeholder="' + l + '" ' + (isAdmin() ? '' : 'disabled') + '>'; }).join('') + '</div>' +
       '<div class="grid g2" style="margin-top:8px">' + f('coordinator', 'Program Coordinator (signatory)') + f('coordinatorTitle', 'Coordinator title') + f('principal', 'School Principal (signatory)') + f('principalTitle', 'Principal title') + '</div></div></div>';
-    h += '<div class="card" style="margin-top:12px"><h3>📅 Daily routine & rules</h3><div class="grid g4">' + f('totalDays', 'Total program days', 'n') + f('releasedDay', 'Released up to Day', 'n') +
+    h += schedCard(f) + interpCard(f);
+    h += '<div class="card" style="margin-top:12px"><h3>📅 Daily routine & rules</h3><div class="grid g4">' + f('totalDays', 'Total program days', 'n') +
       '<div class="field"><label class="f">Unlock mode</label><select class="in" data-s="unlockMode" ' + (isAdmin() ? '' : 'disabled') + '><option value="sequential" ' + (s.unlockMode !== 'open' ? 'selected' : '') + '>One day after another</option><option value="open" ' + (s.unlockMode === 'open' ? 'selected' : '') + '>All released days open</option></select></div>' + f('stepMinutes', 'Minutes per step (timer)', 'n') +
       f('targetAudioSec', 'Recording goal (seconds)', 'n') + f('maxAudioSec', 'Recording limit (seconds)', 'n') + f('passPct', 'Default passing %', 'n') + '</div>' +
       '<label class="f">Minimum words per written answer</label><div class="grid g3">' + P.LEVELS.map(function (l) { return '<div><span class="tiny muted">' + l + '</span><input class="in" type="number" data-mw="' + l + '" value="' + esc((s.minWords || {})[l] || 8) + '" ' + (isAdmin() ? '' : 'disabled') + '></div>'; }).join('') + '</div>' +
       '<label class="f" style="margin-top:8px">Points (per school year)</label><div class="grid g3">' + ['written', 'audio', 'monthly'].map(function (k) { return '<div><span class="tiny muted">' + { written: 'Daily written tasks', audio: 'Daily audio tasks', monthly: 'Monthly assessments' }[k] + '</span><input class="in" type="number" data-pt="' + k + '" value="' + esc((s.points || {})[k] || 50) + '" ' + (isAdmin() ? '' : 'disabled') + '></div>'; }).join('') + '</div>' +
-      '<label class="f" style="margin-top:8px">Pre-test placement bands (% needed)</label><div class="grid g3"><div><span class="tiny muted">Intermediate</span><input class="in" type="number" data-pl="Intermediate" value="' + esc((s.placement || {}).Intermediate || 50) + '" ' + (isAdmin() ? '' : 'disabled') + '></div><div><span class="tiny muted">Advanced</span><input class="in" type="number" data-pl="Advanced" value="' + esc((s.placement || {}).Advanced || 80) + '" ' + (isAdmin() ? '' : 'disabled') + '></div></div>' +
       '<label class="check" style="margin-top:10px"><input type="checkbox" data-sb="showTimer" ' + (s.showTimer ? 'checked' : '') + ' ' + (isAdmin() ? '' : 'disabled') + '> Show the 5-minute step timer to learners</label>' +
       '<h3 style="margin-top:18px">' + P.icon('shield', 18) + ' Protection against leaking</h3>' +
       [['deviceLock', 'One phone per learner (account is locked to the first phone used)'], ['onePerPhone', 'One learner per phone (except phones marked as shared)'], ['protect', 'Watermark with learner\'s name & LRN, no copying or printing of materials'], ['pauseOnLeave', 'Pause and blur the lesson when the learner leaves the app']].map(function (x) { return '<label class="check" style="margin-top:6px"><input type="checkbox" data-sb="' + x[0] + '" ' + (s[x[0]] !== false ? 'checked' : '') + ' ' + (isAdmin() ? '' : 'disabled') + '> ' + x[1] + '</label>'; }).join('') +
       '<div class="grid g3" style="margin-top:8px">' + f('maxLeavesTest', 'Auto-submit a test after leaving the app this many times (0 = never)', 'n') + '</div>' +
       (isAdmin() ? '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="ssave">Save settings</button></div>' : '') + '</div>';
     if (isAdmin()) {
-      h += '<div class="card" style="margin-top:12px"><div class="row between"><h3 style="margin:0">👩‍🏫 Teacher accounts</h3><button class="btn sm" data-nu>＋ Add teacher</button></div><p class="small muted">Teachers see only their sections. Use <b>ALL</b> for ARAL facilitators and coordinators who monitor the whole school.</p><div class="tbl-wrap"><table class="tbl"><tr><th>Username</th><th>Name</th><th>Role</th><th>Sections</th><th></th></tr>' +
-        (P.state.users || []).map(function (x) { return '<tr><td>' + esc(x.username) + '</td><td>' + esc(x.name) + '</td><td>' + (x.role === 'admin' ? '<span class="chip">Coordinator</span>' : 'Teacher') + (x.active === false ? ' <span class="chip gray">inactive</span>' : '') + '</td><td class="small">' + esc(x.sections) + '</td><td><button class="btn xs soft" data-eu="' + esc(x.username) + '">Edit</button></td></tr>'; }).join('') + '</table></div></div>';
+      h += '<div class="card" style="margin-top:12px"><div class="row between"><h3 style="margin:0">👩‍🏫 Teacher accounts</h3><button class="btn sm" data-nu>＋ Add teacher</button></div><p class="small muted">Teachers see only their sections. Use <b>ALL</b> for ARAL facilitators and coordinators who monitor the whole school.</p><div class="tbl-wrap"><table class="tbl"><tr><th>Username</th><th>Name</th><th>Role</th><th>Sections</th><th>Recovery email</th><th></th></tr>' +
+        (P.state.users || []).map(function (x) { return '<tr><td>' + esc(x.username) + '</td><td>' + esc(x.name) + '</td><td>' + (x.role === 'admin' ? '<span class="chip">Coordinator</span>' : 'Teacher') + (x.active === false ? ' <span class="chip gray">inactive</span>' : '') + '</td><td class="small">' + esc(x.sections) + '</td><td class="small">' + (x.email ? esc(x.email) : '<span class="chip warn">none</span>') + '</td><td><button class="btn xs soft" data-eu="' + esc(x.username) + '">Edit</button></td></tr>'; }).join('') + '</table></div></div>';
     }
     h += yearsCard();
     if (isAdmin()) h += splitCard();
-    h += '<div class="grid g2" style="margin-top:12px"><div class="card"><h3>🔐 My account</h3><p class="small">' + esc(u.name) + ' (' + esc(u.username) + ') · ' + (u.role === 'admin' ? 'Program Coordinator' : 'Teacher') + ' · Sections: ' + esc(u.sections) + '</p><button class="btn soft sm" data-cp>Change my password</button></div>' +
+    h += '<div class="grid g2" style="margin-top:12px"><div class="card"><h3>🔐 My account</h3><p class="small">' + esc(u.name) + ' (' + esc(u.username) + ') · ' + (u.role === 'admin' ? 'Program Coordinator' : 'Teacher') + ' · Sections: ' + esc(u.sections) + '</p><p class="small">' + P.icon('key', 14) + ' Recovery email (for "Forgot password"): ' + (myEmail() ? '<b>' + esc(myEmail()) + '</b>' : '<b style="color:var(--bad)">not set</b>') + '</p><div class="row"><button class="btn soft sm" data-cp>Change my password</button><button class="btn soft sm" data-me>' + (myEmail() ? 'Change' : 'Add') + ' recovery email</button></div></div>' +
       '<div class="card"><h3>💾 Data & device</h3><p class="small muted">Connected to: ' + esc(P.isDemo() ? 'Demo mode (this device only)' : P.apiUrl().slice(0, 60) + '…') + '<br>Last sync: ' + esc(P.fmtDate(P.state.lastSync, true)) + ' · Waiting to upload: ' + P.state.pending + '</p><div class="row"><button class="btn soft sm" data-bk>⬇ Backup (JSON)</button><button class="btn soft sm" data-share>🔗 Learner link</button><button class="btn ghost sm" data-conn>Change connection</button>' + (P.isDemo() ? '<button class="btn ghost sm" data-resetdemo>Reset demo</button>' : '') + '</div></div></div>';
     root.innerHTML = h;
     P.$$('[data-logo]', root).forEach(function (inp) {
@@ -832,18 +912,25 @@
       o.levelAlias = {}; P.$$('[data-alias]', root).forEach(function (el) { o.levelAlias[el.dataset.alias] = el.value.trim(); });
       o.minWords = {}; P.$$('[data-mw]', root).forEach(function (el) { o.minWords[el.dataset.mw] = Number(el.value) || 1; });
       o.points = {}; P.$$('[data-pt]', root).forEach(function (el) { o.points[el.dataset.pt] = Number(el.value) || 0; });
-      o.placement = {}; P.$$('[data-pl]', root).forEach(function (el) { o.placement[el.dataset.pl] = Number(el.value) || 0; });
+      o.schedule = schedDraft; o.schedule.tz = o.schedule.tz || (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (x) { return ''; } })();
+      o.interp = interpDraft.mode === 'custom' ? interpDraft : { mode: 'pearl' };
+      o.skillMap = P.$$('[data-qmap]', root).map(function (el) { return el.value; });
+      if (o.interp.mode === 'custom') { var bs = o.interp.bands; if (!bs.length || bs.some(function (b) { return !String(b.name || '').trim(); })) { P.toast('Every interpretation band needs a name.', 'bad'); return; } }
       P.$$('[data-sb]', root).forEach(function (el) { o[el.dataset.sb] = el.checked; });
       ['depedSeal', 'schoolLogo', 'programLogo'].forEach(function (k) { o[k] = s[k] || ''; });
       P.busy(e.target, true, 'Saving');
       P.api('saveSettings', { settings: o }).then(function () { return P.pull(); }).then(function () { P.toast('Settings saved ✓', 'ok'); shell(); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
-    bindSplit(root);
+    bindSplit(root); bindSched(root); bindInterp(root);
     var nyb = P.$('[data-newyear]', root); if (nyb) nyb.onclick = closeYearDialog;
     P.$$('[data-viewyear]', root).forEach(function (b) { b.onclick = function () { enterYear(b.dataset.viewyear); }; });
     P.$$('[data-eu]', root).forEach(function (b) { b.onclick = function () { userDialog(P.state.users.find(function (x) { return x.username === b.dataset.eu; })); }; });
     var nu = P.$('[data-nu]', root); if (nu) nu.onclick = function () { userDialog(null); };
     P.$('[data-cp]', root).onclick = changePassword;
+    P.$('[data-me]', root).onclick = function () {
+      var m = P.modal('Recovery email', '<p class="small muted" style="margin-top:0">If you forget your password, a 6-digit code is sent here. Use an email only you can open.</p><div class="field"><label class="f">Email</label><input class="in" type="email" id="em" value="' + esc(myEmail()) + '"></div>', { foot: '<button class="btn" id="emok">Save</button>' });
+      m.querySelector('#emok').onclick = function (e) { P.busy(e.target, true); P.api('setMyEmail', { email: m.querySelector('#em').value.trim() }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('Recovery email saved ✓', 'ok'); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); }); };
+    };
     P.$('[data-conn]', root).onclick = function () { P.go('connect'); };
     P.$('[data-share]', root).onclick = function () {
       var link = location.origin + location.pathname + (P.isDemo() ? '' : '?api=' + encodeURIComponent(P.apiUrl()));
@@ -852,6 +939,99 @@
     P.$('[data-bk]', root).onclick = function () { download('pearl-backup-' + P.dayKey() + '.json', JSON.stringify({ exported: new Date().toISOString(), settings: P.state.settings, students: P.state.students.map(function (x) { var c = Object.assign({}, x); delete c.pin; return c; }), lessons: P.state.lessons, assessments: P.state.assessments, dashboard: T.dash }, null, 1)); };
     var rd = P.$('[data-resetdemo]', root); if (rd) rd.onclick = function () { P.confirm('Reset all demo data on this device?', 'Reset', true).then(function (ok) { if (!ok) return; P.Demo.reset(); localStorage.removeItem('pearl_api'); indexedDB.deleteDatabase('pearl-app'); location.reload(); }); };
   }
+  function myEmail() { var u = user(), x = (P.state.users || []).find(function (z) { return String(z.username).toLowerCase() === String(u.username).toLowerCase(); }); return (x && x.email) || ''; }
+
+  /* ---------- v1.6: opening schedule ---------- */
+  var schedDraft = null, DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function schedCard(f) {
+    schedDraft = JSON.parse(JSON.stringify(Object.assign({}, P.DEFAULT_SETTINGS.schedule, S().schedule || {})));
+    var dis = isAdmin() ? '' : 'disabled';
+    return '<div class="card" style="margin-top:12px" id="sched-card"><h3>' + P.icon('calendar', 18) + ' Opening schedule of lessons</h3>' +
+      '<div class="seg" style="margin-bottom:10px"><button data-sm="manual" ' + dis + '>Manual (I release the days)</button><button data-sm="auto" ' + dis + '>Automatic (one new day every school day)</button></div>' +
+      '<div id="sm-manual"><div class="grid g3">' + f('releasedDay', 'Released up to Day', 'n') + '</div><p class="tiny muted">Learners can open lessons up to this day. Raise it yourself as the weeks go on.</p></div>' +
+      '<div id="sm-auto"><div class="grid g3"><div class="field"><label class="f">Day 1 date (start of the program)</label><input class="in" type="date" id="sc-start" value="' + esc(schedDraft.start) + '" ' + dis + '></div>' +
+      '<div class="field"><label class="f">Opening time each day</label><input class="in" type="time" id="sc-time" value="' + esc(schedDraft.time || '07:30') + '" ' + dis + '></div>' +
+      '<div class="field"><label class="f">School days</label><div class="row" style="gap:4px">' + DOW.map(function (d, i) { return '<label class="check small"><input type="checkbox" data-dow="' + i + '" ' + ((schedDraft.days || []).indexOf(i) >= 0 ? 'checked' : '') + ' ' + dis + '>' + d + '</label>'; }).join('') + '</div></div></div>' +
+      '<div class="field"><label class="f">No-class dates (holidays, suspensions, exam days) — skipped by the schedule</label><div class="row"><input class="in" type="date" id="sc-skip" style="max-width:190px" ' + dis + '><input class="in" id="sc-skipn" placeholder="Reason (optional)" style="max-width:240px" ' + dis + '><button class="btn soft sm" id="sc-add" ' + dis + '>＋ Add</button></div><div class="skip-chips" id="sc-chips"></div></div></div>' +
+      '<div class="grid g3" style="margin-top:6px">' + f('maxPerDay', 'Most pearls a learner can finish per day (0 = no limit)', 'n') + '</div>' +
+      '<div class="note info small" id="sc-prev" style="margin-top:8px"></div></div>';
+  }
+  function bindSched(root) {
+    var card = P.$('#sched-card', root); if (!card) return;
+    var paint = function () {
+      P.$$('[data-sm]', card).forEach(function (b) { b.classList.toggle('on', b.dataset.sm === (schedDraft.mode || 'manual')); });
+      P.$('#sm-manual', card).style.display = schedDraft.mode === 'auto' ? 'none' : '';
+      P.$('#sm-auto', card).style.display = schedDraft.mode === 'auto' ? '' : 'none';
+      P.$('#sc-chips', card).innerHTML = (schedDraft.skip || []).slice().sort(function (a, b) { return String(a.date || a) < String(b.date || b) ? -1 : 1; }).map(function (x) { var d = x.date || x; return '<span class="chip gray">' + esc(P.fmtDate(d + 'T00:00:00')) + (x.note ? ' · ' + esc(x.note) : '') + (isAdmin() ? ' <a href="#" data-unskip="' + esc(d) + '" style="color:var(--bad)">✕</a>' : '') + '</span>'; }).join('') || '<span class="tiny muted">None yet.</span>';
+      P.$$('[data-unskip]', card).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); schedDraft.skip = schedDraft.skip.filter(function (x) { return (x.date || x) !== a.dataset.unskip; }); paint(); }; });
+      // preview with the draft
+      var saved = P.state.settings.schedule, savedR = P.state.settings.releasedDay, rel = P.$('[data-s="releasedDay"]', root), mx = P.$('[data-s="maxPerDay"]', root);
+      P.state.settings.schedule = schedDraft; if (rel) P.state.settings.releasedDay = Number(rel.value) || 1;
+      var total = Number(S().totalDays) || 40, R = P.releasedDay(), nx = P.dayOpensAt(R + 1), h;
+      if (schedDraft.mode === 'auto' && !schedDraft.start) h = 'Choose the <b>Day 1 date</b> to turn on the automatic schedule.';
+      else {
+        h = '<b>Right now:</b> learners can open <b>Days 1–' + R + '</b>' + (R === 0 ? ' (nothing yet)' : '') + '. ' + (schedDraft.mode === 'auto' ? (R < total && nx ? 'Next: <b>Day ' + (R + 1) + '</b> opens <b>' + esc(P.fmtWhen(nx)) + '</b>.' : 'All ' + total + ' days are open.') : 'In manual mode, nothing opens by itself.');
+        if (Number(mx && mx.value)) h += '<br>Each learner can finish at most <b>' + Number(mx.value) + '</b> pearl' + (Number(mx.value) > 1 ? 's' : '') + ' per day (absent learners catch up one day at a time).';
+        if (schedDraft.mode === 'auto') {
+          var list = P.schedDays(schedDraft, total);
+          h += '<details style="margin-top:6px"><summary><b>Full calendar</b> (Day → date) · Day ' + total + ' is on ' + esc(list[total - 1] ? P.fmtDate(list[total - 1] + 'T00:00:00') : '—') + '</summary><div class="tbl-wrap" style="margin-top:6px"><table class="tbl sched-tbl"><tr>' + [0, 1, 2, 3].map(function () { return '<th>Day</th><th>Opens</th>'; }).join('') + '</tr>' +
+            Array.apply(null, { length: Math.ceil(list.length / 4) }).map(function (_, r) { return '<tr>' + [0, 1, 2, 3].map(function (c) { var i = c * Math.ceil(list.length / 4) + r; return list[i] ? '<td><b>' + (i + 1) + '</b></td><td>' + esc(new Date(list[i] + 'T00:00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' })) + (i < R ? ' ✓' : '') + '</td>' : '<td></td><td></td>'; }).join('') + '</tr>'; }).join('') + '</table></div><p class="tiny muted">Lessons open at ' + esc(schedDraft.time || '07:30') + ' on these dates. A learner who misses a day can still do it later (one day after another).</p></details>';
+        }
+      }
+      P.state.settings.schedule = saved; P.state.settings.releasedDay = savedR;
+      P.$('#sc-prev', card).innerHTML = h;
+    };
+    P.$$('[data-sm]', card).forEach(function (b) { b.onclick = function () { schedDraft.mode = b.dataset.sm; paint(); }; });
+    P.$('#sc-start', card).onchange = function () { schedDraft.start = this.value; paint(); };
+    P.$('#sc-time', card).onchange = function () { schedDraft.time = this.value || '07:30'; paint(); };
+    P.$$('[data-dow]', card).forEach(function (c) { c.onchange = function () { schedDraft.days = P.$$('[data-dow]', card).filter(function (x) { return x.checked; }).map(function (x) { return Number(x.dataset.dow); }); paint(); }; });
+    P.$('#sc-add', card).onclick = function () { var d = P.$('#sc-skip', card).value; if (!d) return P.toast('Pick a date first.'); schedDraft.skip = (schedDraft.skip || []).filter(function (x) { return (x.date || x) !== d; }).concat([{ date: d, note: P.$('#sc-skipn', card).value.trim() }]); P.$('#sc-skip', card).value = ''; P.$('#sc-skipn', card).value = ''; paint(); };
+    ['releasedDay', 'maxPerDay'].forEach(function (k) { var el = P.$('[data-s="' + k + '"]', root); if (el) el.addEventListener('input', paint); });
+    paint();
+  }
+
+  /* ---------- v1.6: scoring & interpretation + skills ---------- */
+  var interpDraft = null;
+  function interpCard(f) {
+    var cur = S().interp;
+    interpDraft = cur && cur.mode === 'custom' && cur.bands ? JSON.parse(JSON.stringify(cur)) : { mode: 'pearl', bands: JSON.parse(JSON.stringify(P.PEARL_INTERP.bands)) };
+    var dis = isAdmin() ? '' : 'disabled', map = S().skillMap || P.DEFAULT_SETTINGS.skillMap;
+    return '<div class="card" style="margin-top:12px" id="interp-card"><h3>📏 Scoring & interpretation (Pre-test / Post-test)</h3>' +
+      '<div class="note small" style="text-align:center;font-size:.95rem"><b>Percentage Score</b> = <u>Total No. of Correct Responses</u> ÷ <b>Total No. of Items</b> × 100<div class="tiny muted" style="margin-top:4px">In each test you can choose which parts are counted (e.g. only the 20 comprehension items): Tests → Edit → “Parts counted in the Percentage Score”.</div></div>' +
+      '<div class="row" style="margin:10px 0"><label class="check"><input type="radio" name="imode" value="pearl" ' + dis + '> <b>Adopt the PEARL standard</b> <span class="small muted">(Implementation Manual)</span></label><label class="check"><input type="radio" name="imode" value="custom" ' + dis + '> <b>Customize</b> <span class="small muted">(your own bands, names and descriptions)</span></label></div>' +
+      '<div id="ib"></div>' +
+      '<h3 style="margin-top:16px">🧠 Reading skills analysis</h3><p class="small muted" style="margin-top:0">Tag each test part or item as Vocabulary, Literal, Inferential, Knowledge Construction or Reading Comprehension in the test builder. Daily PEARL quizzes use the map below.</p>' +
+      '<label class="f">Daily quiz questions → skill</label><div class="grid g5">' + [0, 1, 2, 3, 4].map(function (i) { return '<div><span class="tiny muted">Question ' + (i + 1) + '</span><select class="in" data-qmap="' + i + '" ' + dis + '>' + P.SKILLS.map(function (k) { return '<option value="' + k[0] + '" ' + (map[i] === k[0] ? 'selected' : '') + '>' + esc(k[1]) + '</option>'; }).join('') + '</select></div>'; }).join('') + '</div>' +
+      '<div class="grid g3" style="margin-top:8px">' + f('masteryPct', 'An item/skill is "least mastered" below this mastery %', 'n') + f('supportPct', 'A learner needs intervention in a skill at or below this %', 'n') + '</div></div>';
+  }
+  function bindInterp(root) {
+    var card = P.$('#interp-card', root); if (!card) return;
+    var dis = isAdmin() ? '' : 'disabled';
+    var paint = function () {
+      P.$$('[name="imode"]', card).forEach(function (r) { r.checked = r.value === interpDraft.mode; });
+      var custom = interpDraft.mode === 'custom', bands = (custom ? interpDraft.bands : P.PEARL_INTERP.bands).slice().sort(function (a, b) { return a.min - b.min; });
+      if (custom) interpDraft.bands = bands;
+      var h = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:150px">Percentage Score</th><th style="width:170px">Comprehension Level</th><th>Description</th><th style="width:150px">Pre-test placement</th>' + (custom ? '<th></th>' : '') + '</tr></thead><tbody>' +
+        bands.map(function (b, i) {
+          var max = bands[i + 1] ? Number(bands[i + 1].min) - 1 : 100;
+          if (!custom) return '<tr><td><b>' + b.min + '% to ' + max + '%</b></td><td><b>' + esc(b.name) + '</b></td><td class="small">' + esc(b.desc) + '</td><td>' + P.lvChip(b.level) + '</td></tr>';
+          return '<tr><td><div class="row" style="flex-wrap:nowrap;gap:4px"><input class="in" type="number" min="0" max="100" style="width:64px" data-bi="' + i + '" data-bf="min" value="' + esc(b.min) + '" ' + (i === 0 ? 'disabled' : dis) + '><span class="small">% to ' + max + '%</span></div></td>' +
+            '<td><input class="in" data-bi="' + i + '" data-bf="name" value="' + esc(b.name) + '" ' + dis + '></td><td><textarea class="in" style="min-height:54px" data-bi="' + i + '" data-bf="desc" ' + dis + '>' + esc(b.desc || '') + '</textarea></td>' +
+            '<td><select class="in" data-bi="' + i + '" data-bf="level" ' + dis + '>' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (b.level === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></td>' +
+            '<td>' + (bands.length > 2 && isAdmin() ? '<button class="icon-btn" data-bdel="' + i + '" title="Remove">🗑</button>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        (custom && isAdmin() ? '<div class="row" style="margin-top:8px"><button class="btn soft sm" data-badd>＋ Add a band</button><button class="btn ghost sm" data-bcopy>Start again from the PEARL standard</button></div>' : '') +
+        '<p class="tiny muted">The level shows in test results and reports. “🎯 Apply level placement” in the pre-test results moves each learner to the placement level of their band.</p>';
+      P.$('#ib', card).innerHTML = h;
+      P.$$('[data-bi]', card).forEach(function (el) { el.onchange = function () { var b = interpDraft.bands[el.dataset.bi]; b[el.dataset.bf] = el.dataset.bf === 'min' ? Math.max(1, Math.min(100, Number(el.value) || 0)) : el.value; if (el.dataset.bf === 'min') paint(); }; });
+      P.$$('[data-bdel]', card).forEach(function (b) { b.onclick = function () { interpDraft.bands.splice(Number(b.dataset.bdel), 1); interpDraft.bands[0].min = 0; paint(); }; });
+      var ba = P.$('[data-badd]', card); if (ba) ba.onclick = function () { var last = interpDraft.bands[interpDraft.bands.length - 1]; interpDraft.bands.push({ min: Math.min(100, Number(last.min) + 10), name: 'New level', level: 'Advanced', desc: '' }); paint(); };
+      var bc = P.$('[data-bcopy]', card); if (bc) bc.onclick = function () { interpDraft.bands = JSON.parse(JSON.stringify(P.PEARL_INTERP.bands)); paint(); };
+    };
+    P.$$('[name="imode"]', card).forEach(function (r) { r.onchange = function () { interpDraft.mode = r.value; if (r.value === 'custom' && !(interpDraft.bands || []).length) interpDraft.bands = JSON.parse(JSON.stringify(P.PEARL_INTERP.bands)); paint(); }; });
+    paint();
+  }
+
   /* split checking between co-assigned teachers */
   function letterRanges(n) { var L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', out = [], per = Math.ceil(26 / n); for (var i = 0; i < n; i++) { var a = L.charAt(i * per), b = L.charAt(Math.min(25, (i + 1) * per - 1)); if (a) out.push(a + '-' + b); } return out; }
   var splitDraft = null;
@@ -921,14 +1101,14 @@
     var isNew = !x; x = x || { role: 'teacher', sections: '' };
     var m = P.modal(isNew ? 'Add teacher' : 'Edit teacher', '<div class="field"><label class="f">Username</label><input class="in" id="uu" value="' + esc(x.username || '') + '" ' + (isNew ? '' : 'disabled') + '></div><div class="field"><label class="f">Full name</label><input class="in" id="un" value="' + esc(x.name || '') + '"></div>' +
       '<div class="grid g2"><div class="field"><label class="f">Role</label><select class="in" id="ur"><option value="teacher" ' + (x.role !== 'admin' ? 'selected' : '') + '>Teacher</option><option value="admin" ' + (x.role === 'admin' ? 'selected' : '') + '>Program Coordinator (admin)</option></select></div><div class="field"><label class="f">Sections (comma-separated, or ALL)</label><input class="in" id="us" value="' + esc(x.sections || '') + '" placeholder="e.g. 11-HUMSS A, 12-STEM"></div></div>' +
-      '<p class="tiny muted">The teacher is the assigned checker for these sections (shown in Checking and Teachers). Known sections: ' + esc(P.sections().join(', ') || '—') + '</p><div class="field"><label class="f">' + (isNew ? 'Password' : 'New password (leave blank to keep)') + '</label><input class="in" type="password" id="up"></div>' + (isNew ? '' : '<label class="check"><input type="checkbox" id="ua" ' + (x.active !== false ? 'checked' : '') + '> Active</label>'),
+      '<p class="tiny muted">The teacher is the assigned checker for these sections (shown in Checking and Teachers). Known sections: ' + esc(P.sections().join(', ') || '—') + '</p><div class="field"><label class="f">Recovery email (for "Forgot password")</label><input class="in" type="email" id="ue" value="' + esc(x.email || '') + '" placeholder="name@gmail.com or name@deped.gov.ph"></div><div class="field"><label class="f">' + (isNew ? 'Password' : 'New password (leave blank to keep)') + '</label><input class="in" type="password" id="up"></div>' + (isNew ? '' : '<label class="check"><input type="checkbox" id="ua" ' + (x.active !== false ? 'checked' : '') + '> Active</label>'),
       { foot: (!isNew ? '<button class="btn ghost" id="udel" style="color:var(--bad);border-color:var(--bad);margin-right:auto">Delete</button>' : '') + '<button class="btn" id="usv">Save</button>' });
     m.querySelector('#usv').onclick = function (e) {
       var un = m.querySelector('#uu').value.trim(), pw = m.querySelector('#up').value;
       if (!un) return P.toast('Username is required'); if (isNew && pw.length < 6) return P.toast('Password must have at least 6 characters');
       P.busy(e.target, true);
       (pw ? P.passHash(un, pw) : Promise.resolve('')).then(function (h) {
-        return P.api('saveUser', { user: { username: un, name: m.querySelector('#un').value.trim(), role: m.querySelector('#ur').value, sections: m.querySelector('#us').value.trim() || 'ALL', passHash: h || undefined, active: isNew ? true : m.querySelector('#ua').checked } });
+        return P.api('saveUser', { user: { username: un, name: m.querySelector('#un').value.trim(), role: m.querySelector('#ur').value, sections: m.querySelector('#us').value.trim() || 'ALL', email: m.querySelector('#ue').value.trim(), passHash: h || undefined, active: isNew ? true : m.querySelector('#ua').checked } });
       }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('Saved ✓', 'ok'); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
     var d = m.querySelector('#udel'); if (d) d.onclick = function () { P.confirm('Delete account ' + esc(x.username) + '?', 'Delete', true).then(function (ok) { if (ok) P.api('deleteUser', { username: x.username }).then(function () { return P.pull(); }).then(function () { m.close(); body(); }).catch(function (e) { P.toast(e.message, 'bad'); }); }); };

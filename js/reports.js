@@ -11,7 +11,8 @@
     '.cB{background:#FDEBDC}.cI{background:#FFF5CC}.cA{background:#DDF5E8}.lgd span{display:inline-block;margin-right:12px}.lgd i{display:inline-block;width:12px;height:12px;vertical-align:middle;margin-right:4px;border:1px solid #999}' +
     '.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}.lc{border:1.5px dashed #999;border-radius:10px;padding:10px;display:flex;gap:10px;align-items:center;page-break-inside:avoid}.lc img{width:54px;height:54px}.lc b{font-size:13px}.ftr{font-size:9px;color:#666;text-align:center;margin-top:14px}' +
     '.cert{border:10px double #8E1A58;padding:26px 40px;text-align:center;font-family:Georgia,serif;position:relative;background:radial-gradient(circle at 50% 40%,#fff 0,#fff 55%,#FFF3F8 100%)}.cert .lh{border-bottom:0}.cert h1{font-size:34px;letter-spacing:.12em;color:#8E1A58;margin:10px 0 2px;font-family:Georgia,serif}.cert .sub{letter-spacing:.3em;text-transform:uppercase;font-size:12px;color:#555}.cert .nm{font-size:36px;font-weight:700;margin:18px 0 4px;border-bottom:1.5px solid #333;display:inline-block;padding:0 30px;font-family:Georgia,serif}.cert .aw{font-size:22px;color:#8E1A58;font-weight:700;margin:10px 0}.cert p{font-size:14px;line-height:1.6;max-width:640px;margin:8px auto}.cert .sig{grid-template-columns:1fr 1fr;max-width:620px;margin:40px auto 0}.cert .seal{width:70px;height:70px;border-radius:50%;margin:6px auto 0;background:radial-gradient(circle at 32% 28%,#fff 0,#FBF1F6 22%,#EBCFDF 58%,#C792AF 100%)}' +
-    '@media print{body>*:not(.rp-ov){display:none!important}.rp-ov{position:static;background:#fff;overflow:visible}.rp-bar{display:none}.sheet{box-shadow:none;margin:0;max-width:none;padding:0}@page{margin:12mm}}';
+    '.bar{height:9px;background:#EEE;border-radius:5px;overflow:hidden;min-width:70px}.bar i{display:block;height:100%}.sheet{-webkit-print-color-adjust:exact;print-color-adjust:exact}.bad{color:#B42318;font-weight:700}.good{color:#067647;font-weight:700}.ed{outline:1px dashed #C9A;min-height:18px;text-align:left}.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:8px 0}.kpis div{border:1px solid #DDD;border-radius:8px;padding:6px;text-align:center}.kpis b{display:block;font-size:16px}.sheet .small{font-size:10.5px}.sheet p{margin:6px 0}.note2{font-size:10.5px;color:#444;background:#FAF6F8;border-left:3px solid #8E1A58;padding:6px 8px;margin:6px 0}' +
+    '@media print{.ed{outline:0}body>*:not(.rp-ov){display:none!important}.rp-ov{position:static;background:#fff;overflow:visible}.rp-bar{display:none}.sheet{box-shadow:none;margin:0;max-width:none;padding:0}@page{margin:12mm}}';
   var styled = false;
   function S() { return P.state.settings; }
 
@@ -118,7 +119,7 @@
       if (mode === 'current') return s.level;
       var r = P.sortBy((P.T.dash.results || []).filter(function (x) { return x.lrn === s.lrn && x.type === mode; }), function (x) { return x.completedAt; })[0];
       if (!r) return null; var A = P.state.assessments.find(function (a) { return a.id === r.assessmentId; }), pc = P.resultPct(r, A).pct;
-      return pc >= bands.Advanced ? 'Advanced' : pc >= bands.Intermediate ? 'Intermediate' : 'Beginner';
+      return P.interp(pc).level || 'Beginner';
     };
     var al = S().levelAlias || {};
     var h = letterhead('Class Literacy Assessment Summary', subFor(o) + ' · Basis: ' + ({ current: 'current reading levels', pre: 'Pre-test (BoSY)', post: 'Post-test' }[mode]));
@@ -137,7 +138,7 @@
     var gm = 0, gf = 0;
     h += '<tr style="font-weight:700"><td class="l">TOTAL</td>' + P.LEVELS.map(function (l) { gm += G[l + 'm'] || 0; gf += G[l + 'f'] || 0; return '<td>' + (G[l + 'm'] || 0) + '</td><td>' + (G[l + 'f'] || 0) + '</td><td>' + ((G[l + 'm'] || 0) + (G[l + 'f'] || 0)) + '</td>'; }).join('') + '<td>' + gm + '</td><td>' + gf + '</td><td>' + (gm + gf) + '</td><td>' + (G.none || 0) + '</td></tr></table>';
     var tot = gm + gf;
-    h += '<p class="small">' + P.LEVELS.map(function (l) { var n = (G[l + 'm'] || 0) + (G[l + 'f'] || 0); return esc(al[l] || l) + ': <b>' + n + '</b> (' + P.pct(n, tot) + '%)'; }).join(' · ') + (mode !== 'current' ? '<br>Placement bands: Advanced ≥ ' + bands.Advanced + '%, Intermediate ≥ ' + bands.Intermediate + '%.' : '') + '</p>';
+    h += '<p class="small">' + P.LEVELS.map(function (l) { var n = (G[l + 'm'] || 0) + (G[l + 'f'] || 0); return esc(al[l] || l) + ': <b>' + n + '</b> (' + P.pct(n, tot) + '%)'; }).join(' · ') + (mode !== 'current' ? '<br>Levels from the Percentage Score using the ' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL standard') + ' interpretation: ' + interpText() : '') + '</p>';
     return h + signatures();
   };
   R.releveling = function (o) {
@@ -155,7 +156,123 @@
   R.testResults = function (o) {
     var A = o.A;
     return letterhead('Assessment Results: ' + A.title, ({ pre: 'Pre-Test', post: 'Post-Test', releveling: 'Releveling Exam', monthly: 'Monthly Long Quiz', exam: 'Term Exam' }[A.type] || '') + ' · Passing ' + (A.passPct || 75) + '%') +
-      '<table><tr><th>#</th><th>Learner</th><th>Section</th><th>Level</th><th>Score</th><th>%</th><th>Remarks</th></tr>' + o.data.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td class="l">' + esc(P.name(x.s)) + '</td><td>' + esc(x.s.section) + '</td><td class="' + lvCls(x.r.level || x.s.level) + '">' + esc(x.r.level || x.s.level) + '</td><td>' + x.rp.score + '/' + x.rp.total + '</td><td>' + x.rp.pct + '%</td><td>' + (x.rp.pendingManual ? 'For checking' : x.passed ? 'Passed' : 'Below passing') + '</td></tr>'; }).join('') + '</table>' + signatures();
+      '<table><tr><th>#</th><th>Learner</th><th>Section</th><th>Sex</th><th>Score</th><th>Percentage Score</th><th>Comprehension Level</th><th>Remarks</th></tr>' + o.data.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td class="l">' + esc(P.name(x.s)) + '</td><td>' + esc(x.s.section) + '</td><td>' + esc(x.s.sex) + '</td><td>' + x.rp.score + '/' + x.rp.total + '</td><td>' + x.rp.pct + '%</td><td>' + esc((x.ip || P.interp(x.rp.pct)).name) + '</td><td>' + (x.rp.pendingManual ? 'To check' : x.passed ? 'Passed' : 'Below') + '</td></tr>'; }).join('') + '</table>' +
+      bandSummary(o.data.map(function (x) { return x.rp.pct; })) + '<div class="note2"><b>Percentage Score</b> = Total No. of Correct Responses ÷ ' + P.sum(P.scoreItems(A).map(function (i) { return Number(i.pts) || 1; })) + ' items × 100. Interpretation: ' + interpText() + '</div>' + signatures();
+  };
+
+  /* ---------------- v1.6: analysis reports ---------------- */
+  function interpText() { var b = P.interpCfg().bands.slice().sort(function (x, y) { return x.min - y.min; }); return b.map(function (x, i) { return esc(x.name) + ' ' + x.min + '–' + (b[i + 1] ? b[i + 1].min - 1 : 100) + '%'; }).join(' · '); }
+  function bandSummary(pcts) {
+    var b = P.interpCfg().bands.slice().sort(function (x, y) { return x.min - y.min; }), n = pcts.length, cnt = b.map(function () { return 0; });
+    pcts.forEach(function (p) { cnt[P.interp(p).idx]++; });
+    return '<h4>Scoring and interpretation</h4><table><tr><th>Percentage Score</th><th>Comprehension Level</th><th>Description</th><th>No. of learners</th><th>%</th></tr>' + b.map(function (x, i) { return '<tr><td>' + x.min + '% to ' + (b[i + 1] ? b[i + 1].min - 1 : 100) + '%</td><td><b>' + esc(x.name) + '</b></td><td class="l">' + esc(x.desc || '') + '</td><td>' + cnt[i] + '</td><td>' + P.pct(cnt[i], n) + '%</td></tr>'; }).join('') + '<tr style="font-weight:700"><td colspan="3" class="l">TOTAL</td><td>' + n + '</td><td>100%</td></tr></table>';
+  }
+  function bar(p, c) { return '<div class="bar"><i style="width:' + Math.max(0, Math.min(100, p)) + '%;background:' + (c || '#8E1A58') + '"></i></div>'; }
+  function inScope(rows, o) { var sm = {}; P.tFiltered().forEach(function (s) { sm[s.lrn] = s; }); return (rows || []).filter(function (r) { var s = sm[r.lrn]; return s && (!o.section || s.section === o.section); }); }
+  function stu(lrn) { return P.state.students.find(function (s) { return s.lrn === lrn; }) || { last: lrn, first: '', section: '' }; }
+  function stats(A, rows) {
+    var L = rows.map(function (r) { return P.Analysis.learner(r, A); }), p = L.map(function (x) { return x.pct; }), sc = L.map(function (x) { return x.score; });
+    var mean = p.length ? P.avg(p) : 0, sd = p.length > 1 ? Math.sqrt(P.avg(p.map(function (x) { return (x - mean) * (x - mean); }))) : 0;
+    return { n: rows.length, L: L, mps: Math.round(mean * 10) / 10, sd: Math.round(sd * 10) / 10, hi: p.length ? Math.max.apply(null, p) : 0, lo: p.length ? Math.min.apply(null, p) : 0, meanScore: sc.length ? Math.round(P.avg(sc) * 10) / 10 : 0, total: L[0] ? L[0].total : 0 };
+  }
+  R.itemAnalysis = function (o) {
+    var A = o.A, rows = inScope(o.rows, o), st = stats(A, rows), items = P.Analysis.items(A, rows), mp = Number(S().masteryPct) || 75, g = Math.max(1, Math.round(rows.length * 0.27));
+    var h = letterhead('Item Analysis: ' + A.title, subFor(o) + ' · ' + rows.length + ' examinee(s)');
+    h += '<div class="kpis"><div><b>' + st.n + '</b>Examinees</div><div><b>' + st.meanScore + ' / ' + st.total + '</b>Mean score</div><div><b>' + st.mps + '%</b>MPS</div><div><b>' + st.sd + '</b>SD (%)</div><div><b>' + st.lo + '–' + st.hi + '%</b>Lowest–highest</div></div>';
+    if (rows.length < 20) h += '<div class="note2">⚠ Only ' + rows.length + ' examinee(s). Item statistics are more reliable with 20 or more. Upper/lower groups = top and bottom 27% (' + g + ' learner' + (g > 1 ? 's' : '') + ' each).</div>';
+    h += '<table><tr><th>Item</th><th>Skill</th><th>Key</th><th>A</th><th>B</th><th>C</th><th>D</th><th>Blank</th><th>Difficulty index (p)</th><th>Interpretation</th><th>Discrimination (D)</th><th>Interpretation</th><th>Decision</th><th>Remarks</th></tr>' +
+      items.map(function (x) {
+        var it = x.it, opt = function (L) { if (!x.opts) return '—'; var c = x.opts[L]; if (!c || !(it.opts || [])[L.charCodeAt(0) - 65]) return '—'; return L === it.ans ? '<b>' + c.all + '*</b>' : c.all; };
+        var rem = []; if (x.badDistractors && x.badDistractors.length) rem.push('Check distractor ' + x.badDistractors.join(', ')); if (x.p != null && x.mastery < mp) rem.push('Least mastered');
+        return '<tr><td><b>' + x.no + '</b></td><td>' + esc(x.skill ? P.skillName(x.skill).replace(' Comprehension', '').replace('Reading Comprehension (general)', 'Comprehension') : '—') + '</td><td>' + esc(it.type === 'mcq' ? it.ans : it.type) + '</td>' + ['A', 'B', 'C', 'D'].map(function (L) { return '<td>' + opt(L) + '</td>'; }).join('') + '<td>' + (x.opts ? x.blank : '—') + '</td>' +
+          '<td>' + (x.p != null ? x.p.toFixed(2) : '—') + '</td><td>' + esc(x.diff) + '</td><td>' + (x.D != null ? x.D.toFixed(2) : '—') + '</td><td>' + esc(x.disc || '—') + '</td><td class="' + (x.verdict === 'Retain' ? 'good' : x.verdict === 'Reject' ? 'bad' : '') + '">' + esc(x.verdict) + '</td><td class="l">' + esc(rem.join('; ')) + '</td></tr>';
+      }).join('') + '</table>';
+    var cnt = { Retain: 0, Revise: 0, Reject: 0 }; items.forEach(function (x) { if (cnt[x.verdict] != null) cnt[x.verdict]++; });
+    h += '<p class="small"><b>Summary:</b> Retain ' + cnt.Retain + ' · Revise ' + cnt.Revise + ' · Reject ' + cnt.Reject + ' · * = correct answer.</p>';
+    var least = items.filter(function (x) { return x.p != null && x.mastery < mp; }).sort(function (a, b) { return a.mastery - b.mastery; });
+    h += '<h4>Least mastered items (mastery below ' + mp + '%)</h4>' + (least.length ? '<table><tr><th>Rank</th><th>Item</th><th class="l">Question</th><th>Skill</th><th>Mastery</th><th>Descriptive level</th></tr>' + least.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td>' + x.no + '</td><td class="l">' + esc(String(x.it.q || '').slice(0, 120)) + '</td><td>' + esc(x.skill ? P.skillName(x.skill) : '—') + '</td><td>' + x.mastery + '%</td><td>' + esc(P.masteryLevel(x.mastery)) + '</td></tr>'; }).join('') + '</table>' : '<p class="small">None — every item reached ' + mp + '% mastery.</p>');
+    h += '<div class="note2"><b>How to read this.</b> <b>Difficulty index p</b> = proportion of learners who got the item right (0.81–1.00 very easy · 0.61–0.80 easy · 0.41–0.60 average · 0.21–0.40 difficult · 0–0.20 very difficult). <b>Discrimination index D</b> = p of the upper 27% − p of the lower 27% (≥0.40 very good · 0.30–0.39 good · 0.20–0.29 fair · 0–0.19 poor · negative = the item misleads the better readers). ' +
+      '<b>Decision:</b> Retain = average difficulty (0.21–0.80) and D ≥ 0.20; Revise = one of the two is not met; Reject = both not met, or D is negative. A distractor needs checking if nobody chose it or if more upper-group than lower-group learners chose it. MPS = mean percentage score.</div>';
+    return h + signatures();
+  };
+  function skillRows(A, rows) { return P.Analysis.skills(A, rows); }
+  R.skills = function (o) {
+    var pre = o.pre, post = o.post, sup = Number(S().supportPct) || 50;
+    pre.rows = inScope(pre.rows, o); if (post) post.rows = inScope(post.rows, o);
+    var a = skillRows(pre.A, pre.rows), b = post ? skillRows(post.A, post.rows) : null;
+    var keys = P.SKILLS.map(function (k) { return k[0]; }).concat(['comp']).filter(function (k) { return a.skills[k] || (b && b.skills[k]); });
+    var title = post ? 'Reading Skills Profile: Pre-Test vs Post-Test' : 'Reading Skills Profile';
+    var h = letterhead(title, subFor(o) + ' · ' + esc(pre.A.title) + (post ? ' → ' + esc(post.A.title) : ''));
+    if (!keys.length) return h + '<p>No items of these tests are tagged with a reading skill. In Tests → Edit, set the <b>Skill area</b> of each part (Vocabulary, Literal, Inferential, Knowledge Construction, Reading Comprehension).</p>' + signatures();
+    h += '<h4>A. Literacy domain results (whole group)</h4><table><tr><th class="l">Domain</th><th>' + (post ? 'Pre-test mean' : 'Mean') + '</th><th style="width:110px"></th><th>Learners above ' + sup + '%</th>' + (post ? '<th>Post-test mean</th><th style="width:110px"></th><th>Learners above ' + sup + '%</th><th>Gain</th>' : '') + '<th>Descriptive level</th></tr>' +
+      keys.map(function (k) {
+        var x = a.skills[k], y = b && b.skills[k], col = k === 'comp' ? '#8E1A58' : P.skillColor(k), last = y || x;
+        return '<tr' + (k === 'comp' ? ' style="font-weight:700"' : '') + '><td class="l">' + esc(k === 'comp' ? 'Reading Comprehension (overall)' : P.skillName(k)) + '</td><td>' + (x ? x.mean + '%' : '—') + '</td><td>' + (x ? bar(x.mean, col) : '') + '</td><td>' + (x ? x.above + ' of ' + x.n : '—') + '</td>' +
+          (post ? '<td>' + (y ? y.mean + '%' : '—') + '</td><td>' + (y ? bar(y.mean, col) : '') + '</td><td>' + (y ? y.above + ' of ' + y.n : '—') + '</td><td class="' + (x && y ? (y.mean - x.mean >= 0 ? 'good' : 'bad') : '') + '">' + (x && y ? (y.mean - x.mean >= 0 ? '+' : '') + (y.mean - x.mean) + ' pts' : '—') + '</td>' : '') +
+          '<td>' + (last ? esc(P.masteryLevel(last.mean)) : '') + '</td></tr>';
+      }).join('') + '</table>';
+    var basis = b || a, pri = keys.filter(function (k) { return basis.skills[k]; }).sort(function (p, q) { return basis.skills[p].above / basis.skills[p].n - basis.skills[q].above / basis.skills[q].n; });
+    var lbl = ['highest priority', 'intensive intervention', 'guided practice', 'reinforcement', 'continued support', 'continued support'];
+    h += '<h4>B. Priority areas for intervention (' + (b ? 'post-test' : 'this test') + ')</h4><ol class="small">' + pri.map(function (k, i) { var x = basis.skills[k]; return '<li><b>' + esc(k === 'comp' ? 'Reading Comprehension (overall)' : P.skillName(k)) + '</b> — ' + lbl[Math.min(i, lbl.length - 1)] + ' (' + x.above + ' of ' + x.n + ' learners above ' + sup + '%)</li>'; }).join('') + '</ol>';
+    // per section
+    var secOf = function (lrn) { return stu(lrn).section || '—'; }, secs = {};
+    [a, b].forEach(function (z, zi) { if (!z) return; z.per.forEach(function (o2) { var sc = secOf(o2.r.lrn); secs[sc] = secs[sc] || [{}, {}]; keys.forEach(function (k) { var v = o2.L.skills[k]; if (v && v.t) { secs[sc][zi][k] = secs[sc][zi][k] || []; secs[sc][zi][k].push(v.e / v.t * 100); } }); }); });
+    h += '<h4>C. Mean % per section' + (post ? ' (pre → post)' : '') + '</h4><table><tr><th class="l">Section</th>' + keys.map(function (k) { return '<th>' + esc(k === 'comp' ? 'Reading Comp. (overall)' : P.skillName(k).replace(' Comprehension', '')) + '</th>'; }).join('') + '</tr>' +
+      Object.keys(secs).sort().map(function (sc) { return '<tr><td class="l">' + esc(sc) + '</td>' + keys.map(function (k) { var x = secs[sc][0][k], y = secs[sc][1][k], f = function (v) { return v ? Math.round(P.avg(v)) + '%' : '—'; }; return '<td>' + f(x) + (post ? ' → <b>' + f(y) + '</b>' : '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+    // interpretation distribution
+    h += '<h4>D. Comprehension level (' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL standard') + ')</h4>';
+    var bands = P.interpCfg().bands.slice().sort(function (x, y) { return x.min - y.min; });
+    var dist = function (z) { var c = bands.map(function () { return 0; }); z.per.forEach(function (o2) { c[P.interp(o2.L.pct).idx]++; }); return c; }, da = dist(a), db = b ? dist(b) : null;
+    h += '<table><tr><th>Percentage Score</th><th>Level</th><th>' + (post ? 'Pre-test' : 'Learners') + '</th>' + (post ? '<th>Post-test</th>' : '') + '</tr>' + bands.map(function (x, i) { return '<tr><td>' + x.min + '–' + (bands[i + 1] ? bands[i + 1].min - 1 : 100) + '%</td><td><b>' + esc(x.name) + '</b></td><td>' + da[i] + ' (' + P.pct(da[i], a.per.length) + '%)</td>' + (db ? '<td>' + db[i] + ' (' + P.pct(db[i], b.per.length) + '%)</td>' : '') + '</tr>'; }).join('') + '</table>';
+    // per learner
+    var lrns = {}; a.per.forEach(function (x) { lrns[x.r.lrn] = { a: x.L }; }); if (b) b.per.forEach(function (x) { lrns[x.r.lrn] = Object.assign(lrns[x.r.lrn] || {}, { b: x.L }); });
+    var list = P.sortBy(Object.keys(lrns), function (l) { var s2 = stu(l); return (s2.section || '') + P.name(s2); });
+    h += '<h4>E. Learners (skill %' + (post ? ', post-test' : '') + '; red = at or below ' + sup + '%)</h4><table><tr><th>#</th><th class="l">Learner</th><th>Section</th>' + keys.map(function (k) { return '<th>' + esc(k === 'comp' ? 'Comp.' : P.skillName(k).split(' ')[0]) + '</th>'; }).join('') + '<th>Percentage Score</th><th>Level</th></tr>' +
+      list.map(function (l, i) { var z = lrns[l].b || lrns[l].a, s2 = stu(l); return '<tr><td>' + (i + 1) + '</td><td class="l">' + esc(P.name(s2)) + '</td><td>' + esc(s2.section) + '</td>' + keys.map(function (k) { var v = z.skills[k]; if (!v || !v.t) return '<td>—</td>'; var p = Math.round(v.e / v.t * 100); return '<td class="' + (p <= sup ? 'bad' : '') + '">' + p + '%</td>'; }).join('') + '<td>' + z.pct + '%</td><td>' + esc(z.interp.name) + '</td></tr>'; }).join('') + '</table>';
+    return h + signatures();
+  };
+  R.intervention = function (o) {
+    var A = o.A, rows = inScope(o.rows, o), sk = P.Analysis.skills(A, rows), items = P.Analysis.items(A, rows), mp = Number(S().masteryPct) || 75, sup = Number(S().supportPct) || 50;
+    var h = letterhead('Intervention Plan', subFor(o) + ' · Based on: ' + esc(A.title) + ' (' + rows.length + ' learners)');
+    var keys = Object.keys(sk.skills).sort(function (p, q) { return sk.skills[p].mean - sk.skills[q].mean; });
+    var least = keys.filter(function (k) { return sk.skills[k].mean < mp; });
+    h += '<p class="small">Least-mastered skills = mean below <b>' + mp + '%</b>. Learners needing intervention = <b>' + sup + '%</b> or below in that skill. Cells with a dashed outline can be typed in before printing.</p>';
+    if (!keys.length) h += '<div class="note2">No items are tagged with a reading skill. In Tests → Edit, set the <b>Skill area</b> of each part. The plan below uses the least-mastered items only.</div>';
+    h += '<table><tr><th class="l">Least learned skill</th><th>Mean / mastery</th><th>Learners needing intervention</th><th class="l">Least mastered items</th><th class="l" style="width:28%">Intervention activities</th><th>Time frame</th><th>Person responsible</th><th class="l">Expected outcome</th></tr>' +
+      (least.length ? least : keys.slice(0, 2)).map(function (k) {
+        var x = sk.skills[k], its = items.filter(function (it) { return (k === 'comp' ? P.isCompSkill(it.skill) : it.skill === k) && it.p != null && it.mastery < mp; }).map(function (it) { return it.no; });
+        return '<tr><td class="l"><b>' + esc(x.name) + '</b></td><td>' + x.mean + '%<br><span class="small">' + esc(P.masteryLevel(x.mean)) + '</span></td><td>' + x.need.length + ' of ' + x.n + '</td><td class="l">' + (its.length ? 'Items ' + its.join(', ') : '—') + '</td>' +
+          '<td class="l"><div class="ed" contenteditable="true"><ul style="margin:0;padding-left:14px">' + (P.INTERVENTIONS[k] || P.INTERVENTIONS.rc).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div></td>' +
+          '<td><div class="ed" contenteditable="true">' + esc('2–4 weeks') + '</div></td><td><div class="ed" contenteditable="true">' + esc('Reading teacher / ARAL facilitator') + '</div></td><td class="l"><div class="ed" contenteditable="true">' + esc('At least ' + (sup + 25) + '% mastery in ' + x.name + ' on the post-test') + '</div></td></tr>';
+      }).join('') + '</table>';
+    if (!least.length && keys.length) h += '<p class="small good">Every tagged skill reached ' + mp + '% mastery. The two lowest skills are shown for enrichment.</p>';
+    // learners grouped by skill
+    h += '<h4>Learners who need intervention, by skill</h4>';
+    (least.length ? least : keys.slice(0, 2)).forEach(function (k) {
+      var x = sk.skills[k], need = P.sortBy(x.list.filter(function (v) { return v.pct <= sup; }), function (v) { return v.pct; });
+      h += '<p class="small"><b>' + esc(x.name) + '</b> (' + need.length + '): ' + (need.length ? need.map(function (v) { var s2 = stu(v.lrn); return esc(P.name(s2)) + ' <span class="bad">' + v.pct + '%</span> (' + esc(s2.section) + ')'; }).join('; ') : 'none') + '</p>';
+    });
+    var low = P.interpCfg().bands.slice().sort(function (x, y) { return x.min - y.min; })[0];
+    var lowL = sk.per.filter(function (o2) { return P.interp(o2.L.pct).idx === 0; });
+    h += '<h4>Learners in the ' + esc(low.name) + ' level (' + lowL.length + ') — targeted support</h4><p class="small">' + (lowL.length ? P.sortBy(lowL, function (o2) { return o2.L.pct; }).map(function (o2) { var s2 = stu(o2.r.lrn); return esc(P.name(s2)) + ' (' + o2.L.pct + '%, ' + esc(s2.section) + ')'; }).join('; ') : 'None.') + '</p>';
+    return h + signatures();
+  };
+  R.dailySkills = function (o) {
+    var st = students(o), ok = {}; st.forEach(function (s) { ok[s.lrn] = s; });
+    var daily = (o.daily || []).filter(function (d) { return ok[d.lrn]; }), sup = Number(S().supportPct) || 50;
+    var keys = P.SKILLS.map(function (k) { return k[0]; });
+    var h = letterhead('Reading Skills from the Daily PEARL Quizzes', subFor(o) + ' · ' + daily.length + ' quiz submissions');
+    var all = P.Analysis.daily(daily); keys = keys.filter(function (k) { return all[k]; });
+    if (!keys.length) return h + '<p>No quiz answers yet.</p>' + signatures();
+    var map = S().skillMap || P.DEFAULT_SETTINGS.skillMap;
+    h += '<p class="small">Question → skill: ' + map.map(function (k, i) { return 'Q' + (i + 1) + ' ' + esc(P.skillName(k)); }).join(' · ') + ' (change in Settings; a lesson question can also have its own skill).</p>';
+    h += '<table><tr><th class="l">Skill</th><th>Correct</th><th style="width:160px"></th><th>Answers</th><th>Descriptive level</th></tr>' + P.sortBy(keys, function (k) { return all[k].ok / all[k].n; }).map(function (k) { var p = Math.round(all[k].ok / all[k].n * 100); return '<tr><td class="l">' + esc(P.skillName(k)) + '</td><td><b>' + p + '%</b></td><td>' + bar(p, P.skillColor(k)) + '</td><td>' + all[k].n + '</td><td>' + esc(P.masteryLevel(p)) + '</td></tr>'; }).join('') + '</table>';
+    var secs = P.groupBy(daily, function (d) { return ok[d.lrn].section || '—'; });
+    h += '<h4>Per section</h4><table><tr><th class="l">Section</th>' + keys.map(function (k) { return '<th>' + esc(P.skillName(k).replace(' Comprehension', '')) + '</th>'; }).join('') + '</tr>' + Object.keys(secs).sort().map(function (sc) { var x = P.Analysis.daily(secs[sc]); return '<tr><td class="l">' + esc(sc) + '</td>' + keys.map(function (k) { return '<td>' + (x[k] ? Math.round(x[k].ok / x[k].n * 100) + '%' : '—') + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+    var byL = P.groupBy(daily, function (d) { return d.lrn; });
+    h += '<h4>Learners (red = at or below ' + sup + '%)</h4><table><tr><th>#</th><th class="l">Learner</th><th>Section</th><th>Quizzes</th>' + keys.map(function (k) { return '<th>' + esc(P.skillName(k).split(' ')[0]) + '</th>'; }).join('') + '</tr>' +
+      P.sortBy(Object.keys(byL), function (l) { return (ok[l].section || '') + P.name(ok[l]); }).map(function (l, i) { var x = P.Analysis.daily(byL[l]); return '<tr><td>' + (i + 1) + '</td><td class="l">' + esc(P.name(ok[l])) + '</td><td>' + esc(ok[l].section) + '</td><td>' + byL[l].length + '</td>' + keys.map(function (k) { if (!x[k]) return '<td>—</td>'; var p = Math.round(x[k].ok / x[k].n * 100); return '<td class="' + (p <= sup ? 'bad' : '') + '">' + p + '%</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+    return h + signatures();
   };
 
   R.teachers = function (o) {
@@ -178,7 +295,7 @@
       '<div class="sig"><div><div class="n">' + esc(s.coordinator || '') + '</div><div class="t">' + esc(s.coordinatorTitle) + '</div></div><div><div class="n">' + esc(s.principal || '') + '</div><div class="t">' + esc(s.principalTitle) + '</div></div></div></div>';
   };
 
-  var TITLES = { progress: 'Progress Chart', audio: 'Audio Recording Tracker', sections: 'Completion Summary', watch: 'WATCH Report', improved: 'Most Improved', points: 'Points Summary', literacy: 'Literacy Assessment Summary', releveling: 'Releveling Report', teachers: 'Teachers\' Checking Progress', certificate: 'Certificate of Recognition', cards: 'Learner Login Cards', testResults: 'Test Results' };
+  var TITLES = { itemAnalysis: 'Item Analysis', skills: 'Reading Skills Profile', intervention: 'Intervention Plan', dailySkills: 'Daily Quiz Skills', progress: 'Progress Chart', audio: 'Audio Recording Tracker', sections: 'Completion Summary', watch: 'WATCH Report', improved: 'Most Improved', points: 'Points Summary', literacy: 'Literacy Assessment Summary', releveling: 'Releveling Report', teachers: 'Teachers\' Checking Progress', certificate: 'Certificate of Recognition', cards: 'Learner Login Cards', testResults: 'Test Results' };
   P.Reports = {
     open: function (type, o) {
       o = o || {};

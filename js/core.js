@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.5.1';
+  P.VERSION = '1.6.0';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -22,8 +22,22 @@
     watchName: 'WATCH', watchFull: 'We Advocate Time Consciousness and Honesty',
     coordinator: '', coordinatorTitle: 'PEARL Program Coordinator', principal: '', principalTitle: 'School Principal',
     programStart: '',
-    deviceLock: true, onePerPhone: true, sharedDevices: [], protect: true, pauseOnLeave: true, maxLeavesTest: 3
+    deviceLock: true, onePerPhone: true, sharedDevices: [], protect: true, pauseOnLeave: true, maxLeavesTest: 3,
+    schedule: { mode: 'manual', start: '', time: '07:30', days: [1, 2, 3, 4, 5], skip: [], tz: '' }, maxPerDay: 0,
+    interp: null, skillMap: ['vocab', 'literal', 'inferential', 'kc', 'kc'], masteryPct: 75, supportPct: 50
   };
+  /* PEARL Implementation Manual — Scoring and Interpretation (Percentage Score = correct ÷ items × 100) */
+  P.PEARL_INTERP = { mode: 'pearl', bands: [
+    { min: 0, name: 'Emerging', level: 'Beginner', desc: 'Experiences significant difficulty in comprehension and finds it challenging to synthesize ideas from texts, requiring targeted support.' },
+    { min: 51, name: 'Developing', level: 'Intermediate', desc: 'Demonstrates basic understanding and can interpret texts effectively given minimal instruction.' },
+    { min: 76, name: 'At Grade Level', level: 'Advanced', desc: 'Exhibits adequate mastery of texts and can interpret complex significant ideas smoothly without teacher support.' }
+  ] };
+  P.SKILLS = [
+    ['vocab', 'Vocabulary', '#7C3AED'], ['literal', 'Literal Comprehension', '#0E9F8E'], ['inferential', 'Inferential Comprehension', '#2F6FE0'],
+    ['kc', 'Knowledge Construction', '#E0662A'], ['rc', 'Reading Comprehension (general)', '#C2185B']
+  ];
+  P.skillName = function (k) { var x = P.SKILLS.find(function (s) { return s[0] === k; }); return x ? x[1] : 'Other'; };
+  P.skillColor = function (k) { var x = P.SKILLS.find(function (s) { return s[0] === k; }); return x ? x[2] : '#8A7F88'; };
 
   P.state = { settings: Object.assign({}, P.DEFAULT_SETTINGS), students: [], lessons: [], assessments: [], users: [], stamps: {}, salt: '', session: null, online: navigator.onLine, pending: 0, syncing: false, lastSync: '' };
 
@@ -251,9 +265,9 @@
 
   /* ---------------- data cache ---------------- */
   P.loadCache = function () {
-    return Promise.all(['settings', 'students', 'lessons', 'assessments', 'users', 'stamps', 'salt', 'session', 'lastSync'].map(function (k) { return P.kvGet(k); }))
+    return Promise.all(['settings', 'students', 'lessons', 'assessments', 'users', 'stamps', 'salt', 'session', 'lastSync', 'clockOffset'].map(function (k) { return P.kvGet(k); }))
       .then(function (v) {
-        var s = P.state;
+        var s = P.state; s.clockOffset = Number(v[9]) || 0;
         if (v[0]) s.settings = Object.assign({}, P.DEFAULT_SETTINGS, v[0]);
         s.students = v[1] || []; s.lessons = v[2] || []; s.assessments = v[3] || []; s.users = v[4] || [];
         s.stamps = v[5] || {}; s.salt = v[6] || ''; s.session = v[7] || null; s.lastSync = v[8] || '';
@@ -277,6 +291,7 @@
       s.stamps = st; jobs.push(P.kvSet('stamps', st));
     }
     s.lastSync = new Date().toISOString(); jobs.push(P.kvSet('lastSync', s.lastSync));
+    if (res.now) { var off = new Date(res.now).getTime() - Date.now(); s.clockOffset = Math.abs(off) > 120000 ? off : 0; jobs.push(P.kvSet('clockOffset', s.clockOffset)); }
     return Promise.all(jobs);
   };
 
@@ -443,6 +458,166 @@
     return { score: score, total: total, pct: total ? Math.round(score / total * 100) : 0, pendingManual: Number(r.manualPending || 0) > 0 && !r.grade };
   };
 
+  /* ---------------- v1.6: time, opening schedule, test windows ---------------- */
+  P.now = function () { return new Date(Date.now() + (Number(P.state.clockOffset) || 0)); }; // corrected by the server clock at each sync
+  P.ymd = function (d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+  P.hm = function (d) { return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); };
+  P.schedDays = function (sc, total) {
+    var out = [], days = sc.days && sc.days.length ? sc.days.map(Number) : [1, 2, 3, 4, 5], skip = {};
+    (sc.skip || []).forEach(function (x) { skip[String(x.date || x)] = 1; });
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(sc.start || ''));
+    if (!m) return out;
+    var t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    for (var i = 0; i < 800 && out.length < total; i++, t += 864e5) { var d = new Date(t), key = d.toISOString().slice(0, 10); if (days.indexOf(d.getUTCDay()) >= 0 && !skip[key]) out.push(key); }
+    return out;
+  };
+  P.isAuto = function () { var sc = P.state.settings.schedule || {}; return sc.mode === 'auto' && !!sc.start; };
+  P.releasedDay = function (when) {
+    var st = P.state.settings, total = Number(st.totalDays) || 40, sc = st.schedule || {};
+    if (sc.mode !== 'auto') return Math.min(total, Number(st.releasedDay) || total);
+    var d = when || P.now(), today = P.ymd(d), hm = P.hm(d), open = sc.time || '07:30';
+    return P.schedDays(sc, total).filter(function (k) { return k < today || (k === today && hm >= open); }).length;
+  };
+  /* when does lesson Day n open? (automatic schedule only) */
+  P.dayOpensAt = function (n) {
+    var st = P.state.settings, sc = st.schedule || {};
+    if (sc.mode !== 'auto') return null;
+    var k = P.schedDays(sc, Number(st.totalDays) || 40)[Number(n) - 1];
+    if (!k) return null;
+    var t = (sc.time || '07:30').split(':'), p = k.split('-');
+    return new Date(+p[0], +p[1] - 1, +p[2], +t[0], +t[1]);
+  };
+  P.fmtWhen = function (d) {
+    if (!d) return '';
+    var now = P.now(), tom = new Date(now); tom.setDate(tom.getDate() + 1);
+    var day = P.ymd(d) === P.ymd(now) ? 'today' : P.ymd(d) === P.ymd(tom) ? 'tomorrow' : d.toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' });
+    return day + ' at ' + d.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+  };
+  P.localToIso = function (v) { if (!v) return ''; var d = new Date(v); return isNaN(d) ? '' : d.toISOString(); }; // 'YYYY-MM-DDTHH:mm' typed on the teacher's device
+  /* 'off' (not open to learners) · 'soon' (opens later) · 'ended' (closing time passed) · 'open' */
+  P.testState = function (A, when) {
+    if (!A || !A.open) return 'off';
+    var t = (when || P.now()).toISOString();
+    if (A.opensIso && t < A.opensIso) return 'soon';
+    if (A.closesIso && t > A.closesIso) return 'ended';
+    return 'open';
+  };
+
+  /* ---------------- v1.6: skills, scoring & interpretation ---------------- */
+  P.interpCfg = function () { var c = P.state.settings.interp; return c && c.mode === 'custom' && c.bands && c.bands.length ? c : P.PEARL_INTERP; };
+  P.interp = function (pct) {
+    var bands = P.interpCfg().bands.slice().sort(function (a, b) { return a.min - b.min; }), out = bands[0];
+    bands.forEach(function (b) { if (Math.round(pct) >= Number(b.min)) out = b; });
+    var i = bands.indexOf(out), next = bands[i + 1];
+    return Object.assign({ max: next ? Number(next.min) - 1 : 100, idx: i, of: bands.length }, out);
+  };
+  P.guessSkill = function (title) {
+    var t = String(title || '').toLowerCase();
+    if ([/literal/, /inferential|inference/, /knowledge construction|critical|evaluative/].filter(function (r) { return r.test(t); }).length > 1) return 'rc';
+    if (/vocab|word meaning|context clue/.test(t)) return 'vocab';
+    if (/literal|noting details/.test(t)) return 'literal';
+    if (/inferential|inference/.test(t)) return 'inferential';
+    if (/knowledge construction|critical|evaluative|applied|creative|application/.test(t)) return 'kc';
+    if (/comprehension|reading/.test(t) && !/fluency|oral/.test(t)) return 'rc';
+    return '';
+  };
+  P.itemSkill = function (it, sec) {
+    if (it.skill) return it.skill === 'none' ? '' : it.skill;
+    if (sec && sec.skill) return sec.skill === 'none' ? '' : sec.skill;
+    return sec ? P.guessSkill(sec.title) : '';
+  };
+  P.lessonQSkill = function (L, i) { var q = (L.questions || [])[i] || {}; return q.skill || (P.state.settings.skillMap || P.DEFAULT_SETTINGS.skillMap)[i] || 'rc'; };
+  P.isCompSkill = function (k) { return k === 'literal' || k === 'inferential' || k === 'kc' || k === 'rc'; };
+  /* items counted for the Percentage Score of a test (all items, or chosen parts) */
+  P.scoreItems = function (A) {
+    var pick = A.scoreSecs && A.scoreSecs.length ? A.scoreSecs.map(Number) : null;
+    return P.assessmentItems(A).filter(function (it) { return !pick || pick.indexOf(it.section) >= 0; });
+  };
+  /* DepEd descriptive mastery levels (from MPS) */
+  P.masteryLevel = function (p) {
+    return p >= 96 ? 'Mastered' : p >= 86 ? 'Closely approximating mastery' : p >= 66 ? 'Moving towards mastery' : p >= 35 ? 'Average' : p >= 15 ? 'Low' : p >= 5 ? 'Very low' : 'Absolutely no mastery';
+  };
+
+  /* Item analysis + skills engine. rows = testAnalysis rows for ONE test (A). */
+  P.Analysis = {
+    itemScore: function (row, it) {
+      var pts = Number(it.pts) || 1;
+      if (row.manual && row.manual[it.id] != null) return Math.min(pts, Number(row.manual[it.id]) || 0);
+      var autoType = it.type === 'mcq' || it.type === 'spelling' || (it.type === 'short' && it.accept);
+      if (autoType) return Math.min(pts, Number((row.auto || {})[it.id]) || 0);
+      return null; // written/oral item not yet checked
+    },
+    learner: function (row, A) { // per-learner totals, percentage score and skills
+      var self = this, items = P.assessmentItems(A), secs = A.sections || [], cnt = {}, sk = {};
+      P.scoreItems(A).forEach(function (it) { cnt[it.id] = 1; });
+      var score = 0, total = 0, pend = 0;
+      items.forEach(function (it) {
+        var pts = Number(it.pts) || 1, v = self.itemScore(row, it), k = P.itemSkill(it, secs[it.section]);
+        if (v == null) { if (cnt[it.id]) pend++; return; }
+        if (cnt[it.id]) { score += v; total += pts; }
+        if (k) { sk[k] = sk[k] || { e: 0, t: 0 }; sk[k].e += v; sk[k].t += pts; }
+      });
+      var comp = ['literal', 'inferential', 'kc', 'rc'].reduce(function (a, k) { if (sk[k]) { a.e += sk[k].e; a.t += sk[k].t; } return a; }, { e: 0, t: 0 });
+      if (comp.t) sk.comp = comp;
+      var pct = total ? Math.round(score / total * 100) : 0;
+      return { score: score, total: total, pct: pct, pending: pend, skills: sk, interp: P.interp(pct) };
+    },
+    items: function (A, rows) {
+      var self = this, items = P.assessmentItems(A), secs = A.sections || [];
+      var scored = rows.map(function (r) { var L = self.learner(r, A); return { r: r, total: L.score }; }).sort(function (a, b) { return b.total - a.total; });
+      var n = scored.length, g = Math.max(1, Math.round(n * 0.27)), up = scored.slice(0, g), lo = scored.slice(Math.max(0, n - g));
+      var prop = function (list, it) { var v = list.map(function (o) { var x = self.itemScore(o.r, it); return x == null ? null : x / (Number(it.pts) || 1); }).filter(function (x) { return x != null; }); return v.length ? P.avg(v) : null; };
+      return items.map(function (it, i) {
+        var p = prop(scored, it), pu = prop(up, it), pl = prop(lo, it), D = pu != null && pl != null && n >= 2 ? pu - pl : null;
+        var o = { no: i + 1, it: it, skill: P.itemSkill(it, secs[it.section]), section: (secs[it.section] || {}).title || '', p: p, D: D, n: scored.filter(function (o) { return self.itemScore(o.r, it) != null; }).length };
+        if (it.type === 'mcq') {
+          o.opts = {}; 'ABCDEFGH'.slice(0, Math.max(4, (it.opts || []).length)).split('').forEach(function (L) { o.opts[L] = { all: 0, up: 0, lo: 0 }; });
+          o.blank = 0;
+          scored.forEach(function (x, j) { var a = (x.r.answers || {})[it.id]; if (!a) { o.blank++; return; } a = String(a).charAt(0).toUpperCase(); o.opts[a] = o.opts[a] || { all: 0, up: 0, lo: 0 }; o.opts[a].all++; if (j < g) o.opts[a].up++; if (j >= n - g) o.opts[a].lo++; });
+          o.badDistractors = Object.keys(o.opts).filter(function (L) { return L !== it.ans && (it.opts || [])[L.charCodeAt(0) - 65] && (o.opts[L].all === 0 || o.opts[L].up > o.opts[L].lo); });
+        }
+        if (p == null) { o.diff = 'Not yet checked'; o.verdict = '—'; return o; }
+        o.diff = p > 0.80 ? 'Very easy' : p > 0.60 ? 'Easy' : p > 0.40 ? 'Average' : p > 0.20 ? 'Difficult' : 'Very difficult';
+        o.disc = D == null ? '—' : D >= 0.40 ? 'Very good' : D >= 0.30 ? 'Good' : D >= 0.20 ? 'Fair' : D >= 0 ? 'Poor' : 'Negative';
+        var okP = p > 0.20 && p <= 0.80, okD = D == null || D >= 0.20;
+        o.verdict = D != null && D < 0 ? 'Reject' : okP && okD ? 'Retain' : (!okP && !okD) ? 'Reject' : 'Revise';
+        o.mastery = Math.round(p * 100);
+        return o;
+      });
+    },
+    /* skills of a group: [{key, name, mean%, above (learners > supportPct), n, items}] */
+    skills: function (A, rows) {
+      var self = this, sup = Number(P.state.settings.supportPct) || 50, keys = P.SKILLS.map(function (s) { return s[0]; }).concat(['comp']), out = {};
+      var per = rows.map(function (r) { return { r: r, L: self.learner(r, A) }; });
+      keys.forEach(function (k) {
+        var v = per.filter(function (o) { return o.L.skills[k] && o.L.skills[k].t; }).map(function (o) { return { lrn: o.r.lrn, pct: Math.round(o.L.skills[k].e / o.L.skills[k].t * 100) }; });
+        if (!v.length) return;
+        out[k] = { key: k, name: k === 'comp' ? 'Reading Comprehension (overall)' : P.skillName(k), mean: Math.round(P.avg(v.map(function (x) { return x.pct; }))), above: v.filter(function (x) { return x.pct > sup; }).length, n: v.length, need: v.filter(function (x) { return x.pct <= sup; }).map(function (x) { return x.lrn; }), list: v };
+      });
+      return { skills: out, per: per };
+    },
+    /* skills from the daily PEARL quizzes (uses the dashboard rows: answers like "ABACD") */
+    daily: function (daily) {
+      var acc = {};
+      daily.forEach(function (d) {
+        var L = P.lessonById(d.lessonId); if (!L || !d.answers) return;
+        String(d.answers).split('').forEach(function (a, i) {
+          var q = (L.questions || [])[i]; if (!q) return;
+          var k = P.lessonQSkill(L, i); acc[k] = acc[k] || { ok: 0, n: 0 }; acc[k].n++; if (a === q.ans) acc[k].ok++;
+        });
+      });
+      return acc;
+    }
+  };
+  P.INTERVENTIONS = {
+    vocab: ['Daily word wall and word-of-the-day with the PEARL vocabulary', 'Context-clue mini-lessons (synonym, antonym, definition, example clues)', 'Flashcard pair drills and word-map (Frayer model) activities', 'Use-the-word sentence writing during the Write step'],
+    literal: ['Re-read with a purpose: find-the-sentence-that-proves-it drills', 'Wh-question (who, what, when, where) chunked reading', 'Noting details and sequencing with graphic organizers', 'Paired oral reading with retelling'],
+    inferential: ['Think-aloud modeling: "The text says… so I think…"', 'Making predictions and drawing conclusions with picture/text clues', 'Cause-and-effect and main-idea organizers', 'Guided practice with "why/how" questions from the daily passage'],
+    kc: ['Real-life connection prompts (text-to-self, text-to-world)', 'Problem–solution and "What would you do?" scenarios', 'Reflection journals after each reading', 'Small-group discussion with sentence starters (I think… because…)'],
+    rc: ['Chunked reading of short leveled passages (PEARL Beginner materials)', 'Before-during-after reading routine with guide questions', 'Summarizing with the 5W1H frame', 'One-on-one reading conferences with the teacher/ARAL facilitator'],
+    comp: ['Intensive leveled reading sessions 3–5 times a week', 'Combine literal → inferential → knowledge construction questions per passage', 'Progress check every 2 weeks using a short comprehension quiz', 'Peer reading buddies (At Grade Level learners as mentors)']
+  };
+
   /* ---------------- DEMO MODE ---------------- */
   P.Demo = {
     ready: null,
@@ -466,6 +641,30 @@
     },
     seed: function (salt) {
       var H = function (s) { return sha_(s); };
+      var rnd = function (a, b) { var x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+      var SKD = { vocab: -0.05, literal: 0.08, inferential: -0.12, kc: -0.26, rc: -0.1 };
+      // a learner's answers to a whole test (ability 0..1); returns the rec fields
+      var takeTest = function (Aid, i, ability) {
+        var A = (window.PEARL_DEFAULT_ASSESSMENTS || []).find(function (x) { return x.id === Aid; }); if (!A) return {};
+        var answers = {}, auto = {}, sc = 0, tot = 0, man = 0;
+        A.sections.forEach(function (sec, si) {
+          sec.items.forEach(function (it, j) {
+            var k = it.skill || sec.skill || P.guessSkill(sec.title), pts = Number(it.pts) || 1, r = rnd(i + 1, si * 50 + j + (Aid === 'POST-SAMPLE' ? 7 : 0));
+            var p = Math.max(0.05, Math.min(0.97, ability + (SKD[k] || 0) + (rnd(j + 3, si + 11) - 0.5) * 0.5));
+            var ok = r < p;
+            if (it.type === 'mcq') { var wrong = 'ABCD'.replace(it.ans, ''); answers[it.id] = ok ? it.ans : wrong.charAt(rnd(j, i) < 0.5 ? 0 : Math.floor(rnd(i + 9, j) * 3)); auto[it.id] = ok ? pts : 0; tot += pts; if (ok) sc += pts; }
+            else if (it.type === 'spelling') { answers[it.id] = ok ? it.word : String(it.word).replace(/e/, 'a'); auto[it.id] = ok ? pts : 0; tot += pts; if (ok) sc += pts; }
+            else man += pts;
+          });
+        });
+        return { answers: answers, auto: auto, autoScore: sc, autoTotal: tot, manualPending: man };
+      };
+      var dailyAnswers = function (L, score, i, d) {
+        var qs = (L && L.questions) || [], map = P.DEFAULT_SETTINGS.skillMap, diff = { vocab: 0, literal: 1, inferential: 2, kc: 3, rc: 1.5 };
+        var order = qs.map(function (q, k) { return { k: k, v: (diff[map[k]] || 1) + (k === 4 ? 0.4 : 0) + rnd(i + 2, d * 9 + k) * 2.2 }; }).sort(function (a, b) { return a.v - b.v; });
+        var ok = {}; order.slice(0, score).forEach(function (o) { ok[o.k] = 1; });
+        return qs.map(function (q, k) { return ok[k] ? q.ans : 'ABCD'.replace(q.ans, '').charAt(Math.floor(rnd(k, i + d) * 3)); });
+      };
       var st = handle_({ action: 'setup', admin: { username: 'demo', name: 'Demo Coordinator', passHash: H(salt + '|demo|demo1234') }, settings: { schoolYear: '2025–2026' } });
       var T = st.token;
       handle_({ action: 'saveLessons', token: T, lessons: window.PEARL_DEFAULT_LESSONS, replaceAll: true });
@@ -478,7 +677,7 @@
       old.forEach(function (s, i) {
         var pin = H(salt + '|' + s.lrn + '|' + s.lrn.slice(-4));
         for (var d = 1; d <= 8 + i * 4; d++) handle_({ action: 'submitDaily', lrn: s.lrn, pinHash: pin, rec: { id: 'old-' + i + '-' + d, level: s.level, day: d, lessonId: s.level.charAt(0) + '-' + ('0' + d).slice(-2), title: 'Day ' + d, score: 2 + (i + d) % 4, total: 5, written: ['I learned something new today.'], wordCount: 20, audioStatus: 'recorded', audioSec: 60, completedAt: new Date(past.getTime() + d * 864e5).toISOString() } });
-        handle_({ action: 'submitResult', lrn: s.lrn, pinHash: pin, rec: { id: 'oldpre-' + i, assessmentId: 'PRE-SAMPLE', title: 'PEARL Pre-Test (Sample)', type: 'pre', autoScore: 10 + i, autoTotal: 35, manualPending: 0, level: s.level, completedAt: past.toISOString() } });
+        handle_({ action: 'submitResult', lrn: s.lrn, pinHash: pin, rec: Object.assign({ id: 'oldpre-' + i, assessmentId: 'PRE-SAMPLE', title: 'PEARL Pre-Test (Sample)', type: 'pre', level: s.level, completedAt: past.toISOString() }, takeTest('PRE-SAMPLE', 40 + i, 0.35 + i * 0.07)) });
       });
       handle_({ action: 'closeYear', token: T, newSy: '2026–2027', keep: 'none' });
       handle_({ action: 'saveSettings', token: T, settings: { releasedDay: 40 } });
@@ -512,7 +711,7 @@
           });
           var ac = window.PEARL_CHECK ? PEARL_CHECK.writing(L, written, s.level === 'Beginner' ? 8 : s.level === 'Intermediate' ? 15 : 25) : null; if (ac) delete ac.items;
           seeded.push({ id: 'seed-' + i + '-' + d, section: s.section, score: score, ac: ac });
-          handle_({ action: 'submitDaily', lrn: s.lrn, pinHash: pin, rec: { id: 'seed-' + i + '-' + d, level: s.level, day: d, lessonId: lid, title: L.title || 'Day ' + d, score: score, total: 5, quiz: [], written: written, autoCheck: ac, wordCount: written.join(' ').split(/\s+/).length, vocabUsed: ac ? ac.used : [], reflection: { clear: 1 + (i % 3), smooth: 1 + ((i + d) % 3), words: 2 }, audioStatus: (i + d) % 6 ? 'recorded' : 'live', audioSec: 45 + (i * 5) % 50, completedAt: when.toISOString() } });
+          handle_({ action: 'submitDaily', lrn: s.lrn, pinHash: pin, rec: { id: 'seed-' + i + '-' + d, level: s.level, day: d, lessonId: lid, title: L.title || 'Day ' + d, score: score, total: 5, quiz: dailyAnswers(L, score, i, d), written: written, autoCheck: ac, wordCount: written.join(' ').split(/\s+/).length, vocabUsed: ac ? ac.used : [], reflection: { clear: 1 + (i % 3), smooth: 1 + ((i + d) % 3), words: 2 }, audioStatus: (i + d) % 6 ? 'recorded' : 'live', audioSec: 45 + (i * 5) % 50, completedAt: when.toISOString() } });
         }
         if (i < 26) handle_({ action: 'bindDevice', lrn: s.lrn, pinHash: pin, device: 'PH-DEMO' + (100 + i), info: ['Samsung A14', 'Redmi 12C', 'Vivo Y17s', 'OPPO A58', 'realme C55'][i % 5] + ' · Android 13 · Chrome' });
         var evs = [];
@@ -520,8 +719,8 @@
         if (i === 7) evs.push({ at: base.toISOString(), lrn: s.lrn, pinHash: pin, device: 'PH-DEMO' + (100 + i), event: 'screenshot-key', detail: 'Day 3 ' + s.level });
         if (evs.length) handle_({ action: 'logEvents', events: evs });
         var pre = Math.round(30 * (skill - 0.15)), post = Math.min(30, pre + 3 + i % 7);
-        handle_({ action: 'submitResult', lrn: s.lrn, pinHash: pin, rec: { id: 'pre-' + i, assessmentId: 'PRE-SAMPLE', title: 'PEARL Pre-Test (Sample)', type: 'pre', autoScore: pre, autoTotal: 35, manualPending: 0, level: s.level, completedAt: new Date(base.getTime() - 20 * 864e5).toISOString() } });
-        if (i % 3 !== 0) handle_({ action: 'submitResult', lrn: s.lrn, pinHash: pin, rec: { id: 'post-' + i, assessmentId: 'POST-SAMPLE', title: 'PEARL Post-Test (Sample)', type: 'post', autoScore: post, autoTotal: 35, manualPending: 0, level: s.level, completedAt: new Date().toISOString() } });
+        handle_({ action: 'submitResult', lrn: s.lrn, pinHash: pin, rec: Object.assign({ id: 'pre-' + i, assessmentId: 'PRE-SAMPLE', title: 'PEARL Pre-Test (Sample)', type: 'pre', level: s.level, completedAt: new Date(base.getTime() - 20 * 864e5).toISOString() }, takeTest('PRE-SAMPLE', i, skill - 0.12)) });
+        if (i % 3 !== 0) handle_({ action: 'submitResult', lrn: s.lrn, pinHash: pin, rec: Object.assign({ id: 'post-' + i, assessmentId: 'POST-SAMPLE', title: 'PEARL Post-Test (Sample)', type: 'post', level: s.level, completedAt: new Date().toISOString() }, takeTest('POST-SAMPLE', i, skill + 0.02 + (i % 5) * 0.03)) });
       });
       // demo teachers: assigned sections and some checking already done (Teachers & Recognition)
       [['msantos', 'Maria Santos', '11-HUMSS A', 0.9, 1], ['jreyes', 'Jose Reyes', '11-TVL HE', 0.55, 0], ['acruz', 'Ana Cruz', '12-STEM', 1, 1]].forEach(function (t) {
@@ -533,6 +732,17 @@
       // two teachers share 11-HUMSS A: the checking is split by learners' last names
       handle_({ action: 'saveUser', token: T, user: { username: 'lgarcia', name: 'Liza Garcia', role: 'teacher', sections: '11-HUMSS A', passHash: H(salt + '|lgarcia|teach1234') } });
       handle_({ action: 'saveSettings', token: T, settings: { checkSplit: { '11-humss a': { mode: 'name', map: { msantos: 'A-M', lgarcia: 'N-Z' }, order: ['lgarcia', 'msantos'] } } } });
+      // v1.6: automatic opening schedule (today = Day 8 at 7:30 AM), a scheduled test, recovery emails, birthdays
+      var st0 = new Date(), cnt = 0; st0.setHours(12, 0, 0, 0); while (cnt < 7) { st0.setDate(st0.getDate() - 1); if (st0.getDay() !== 0 && st0.getDay() !== 6) cnt++; }
+      while (st0.getDay() === 0 || st0.getDay() === 6) st0.setDate(st0.getDate() + 1);
+      var ymd = function (d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+      var hol = new Date(); hol.setDate(hol.getDate() + 12);
+      handle_({ action: 'saveSettings', token: T, settings: { schedule: { mode: 'auto', start: ymd(st0), time: '07:30', days: [1, 2, 3, 4, 5], skip: [{ date: '2026-12-08', note: 'Feast of the Immaculate Conception' }, { date: '2026-12-25', note: 'Christmas Day' }], tz: '' }, maxPerDay: 0 } });
+      var tmr = new Date(); tmr.setDate(tmr.getDate() + 1); tmr.setHours(7, 30, 0, 0); var tmrEnd = new Date(tmr.getTime() + 90 * 60000);
+      As[2].opensAt = ymd(tmr) + 'T07:30'; As[2].opensIso = tmr.toISOString(); As[2].closesAt = ymd(tmrEnd) + 'T09:00'; As[2].closesIso = tmrEnd.toISOString();
+      handle_({ action: 'saveAssessment', token: T, assessments: [As[2]] });
+      [['demo', 'coordinator@example.com'], ['msantos', 'maria.santos@example.com'], ['acruz', 'ana.cruz@example.com']].forEach(function (u) { var tk = handle_({ action: 'login', username: u[0], passHash: H(salt + '|' + u[0] + '|' + (u[0] === 'demo' ? 'demo1234' : 'teach1234')) }).token; handle_({ action: 'setMyEmail', token: tk, email: u[1] }); });
+      handle_({ action: 'saveStudents', token: T, students: [{ lrn: '123456789012', birth: '2009-05-14' }] });
       // a learner who tried to log in on a classmate's phone (shows in the Security tab)
       var s26 = students[26], s3 = students[3];
       handle_({ action: 'bindDevice', lrn: s26.lrn, pinHash: H(salt + '|' + s26.lrn + '|' + s26.lrn.slice(-4)), device: 'PH-DEMO103', info: 'OPPO A58 · Android 13 · Chrome' });

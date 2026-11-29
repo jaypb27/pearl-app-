@@ -58,6 +58,10 @@
     base64Encode: function (x) { return b64(unsigned(x)); },
     base64Decode: function (s) { return signed(unb64(s)); },
     newBlob: function (data, mime, name) { return new Blob_(typeof data === 'string' ? utf8(data) : unsigned(data), mime, name); },
+    formatDate: function (d, tz, fmt) { // enough for yyyy-MM-dd and HH:mm in the phone's own time zone
+      var p = function (n) { return ('0' + n).slice(-2); };
+      return fmt.replace('yyyy', d.getFullYear()).replace('MM', p(d.getMonth() + 1)).replace('dd', p(d.getDate())).replace('HH', p(d.getHours())).replace('mm', p(d.getMinutes()));
+    },
     getUuid: function () { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); }
   };
 
@@ -107,6 +111,9 @@
   G.SpreadsheetApp = { getActiveSpreadsheet: function () { return ACTIVE; }, openById: function (id) { if (REG[id]) return REG[id]; if (!LS.getItem(PFX + 'ss_' + id)) throw new Error('Archive not found'); return (REG[id] = makeSS('ss_' + id, id)); } };
 
   G.PropertiesService = { getScriptProperties: function () { return { getProperty: function (k) { return LS.getItem(PFX + 'prop_' + k); }, setProperty: function (k, v) { LS.setItem(PFX + 'prop_' + k, v); } }; } };
+  G.Session = { getScriptTimeZone: function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return 'Asia/Manila'; } } };
+  G.PEARL_DEMO_MAIL = [];
+  G.MailApp = { sendEmail: function (o) { G.PEARL_DEMO_MAIL.push(o); }, getRemainingDailyQuota: function () { return 100; } };
   G.LockService = { getScriptLock: function () { return { waitLock: function () { }, releaseLock: function () { } }; } };
 
   /* ---------- Drive (audio kept in memory + IndexedDB for the demo) ---------- */

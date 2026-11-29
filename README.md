@@ -9,7 +9,7 @@ Developed by **Joy P. Bacala**, Samal Senior High School
 | Step | Where | What to do |
 |---|---|---|
 | 1 | Google Sheets | Create a blank sheet named **PEARL App Database** → **Extensions → Apps Script**. |
-| 2 | Apps Script | Delete the sample code, paste all of **`Code.gs`**, **Save**, run **`initialize`** once and click **Allow**. |
+| 2 | Apps Script | Delete the sample code, paste all of **`Code.gs`**, **Save**, run **`initialize`** once and click **Allow** (Drive + email permissions). |
 | 3 | Apps Script | **Deploy → New deployment → Web app**. Execute as **Me**, Who has access **Anyone**, then **Deploy** and copy the **`/exec`** link. |
 | 4 | Browser test | Open the `/exec` link in an **Incognito** window. It must show `{"ok":true,"app":"PEARL App database"…}`. |
 | 5 | GitHub | Upload everything from **PEARL-App-FULL.zip** to your repository, then **Settings → Pages → main / (root) → Save**. |
@@ -104,11 +104,12 @@ The PEARL App puts the daily 25-minute PEARL routine on learners' phones. It has
 3. Leave **"Load the 120 PEARL lessons…"** checked and tap **Create & Start**.
 4. In **⚙ Settings**:
    - Upload the **DepEd seal**, **school logo** and **program logo**, and fill in the **signatories**.
-   - Set **Released up to Day**. Learners can open only lessons up to this day. Raise it as the weeks go on.
+   - **Opening schedule:** choose *Automatic* and set the Day 1 date and 7:30 AM (or keep *Manual* and raise *Released up to Day* yourself). Set *Most pearls per day* to 1.
+   - Add your **recovery email** in **My account** (for *Forgot password*).
    - Check the minimum words, recording goal, points (50/50/50) and placement bands.
    - Add **teacher accounts**. Give each teacher their sections, or **ALL** for ARAL facilitators.
 5. In **👥 Learners**, tap **⇪ Import list**. Copy rows from your Excel or Google Sheets class list and paste them. The columns must be in this order:
-   `LRN · Last name · First name · Middle name · Sex · Grade · Section · Level`
+   `LRN · Last name · First name · Middle name · Sex · Grade · Section · Level · Birthday (optional)`
    You can write the level as Beginner/Intermediate/Advanced or as Emerging/Developing/At Grade Level.
 6. Tap **🪪 Print login cards** and hand them out.
    Each learner logs in with their **LRN**. Their **PIN** is the last 4 digits of their LRN; learners can change it inside the app.
@@ -253,11 +254,91 @@ Each school year has its own learners and records, and **nothing is deleted**.
 
 **Releveling (moving up a level):** open the releveling exam's **Results**, check the essay and oral items, then tap **⬆ Promote passers**. Promoted learners get next-level lessons from their next pearl on.
 
-**Pre-test placement:** in the pre-test **Results**, tap **🎯 Apply level placement**. It sets each learner's level using the bands in Settings.
+**Pre-test placement:** in the pre-test **Results**, tap **🎯 Apply level placement**. It sets each learner's level from the **Scoring & interpretation** table (PEARL standard: 0–50% Emerging → Beginner, 51–75% Developing → Intermediate, 76–100% At Grade Level → Advanced).
 
 > The pre-test and post-test included are **samples** built from PEARL vocabulary items. Edit them or replace them with your official instrument.
 
 ---
+
+## PART K — v1.6: schedule, password recovery, test import, item analysis & reading skills
+
+### 1. Opening schedule: lessons and tests open on time
+**Settings → 🗓 Opening schedule of lessons**
+- **Manual:** you raise *Released up to Day* yourself (as before).
+- **Automatic:** set the **Day 1 date**, the **opening time** (e.g. 7:30 AM) and the **school days** (Mon–Fri). One new lesson opens every school day at that time.
+  - Add **no-class dates** (holidays, suspensions, exam days); the schedule skips them.
+  - The preview shows what is open right now and when the next day opens. **Full calendar** lists the date of every day (Day 1–40).
+- **Most pearls a learner can finish per day:** set it to **1** so a learner does one pearl a day and cannot rush through every open lesson in one sitting. An absent learner catches up one day at a time.
+- Learners see *"Day 9 opens Mon, Dec 1 at 7:30 AM"* on their Journey. This works offline, too: the phone's clock is corrected by the server at each sync. If a phone's clock is changed to open a lesson early, the work is flagged **early** for the teacher.
+- **Tests:** in **Tests → Edit**, set **Opens on** and **Closes on** (date and time), then tick **Open to learners**.
+  - Before the opening time, learners see *"Opens tomorrow at 7:30 AM"*.
+  - A test still in progress is **submitted automatically at the closing time**.
+  - Work finished after closing (e.g. sent later from an offline phone) is flagged **late** in the results.
+- When you start a new school year, the schedule switches back to Manual. Set the new **Day 1 date** to turn it on again.
+
+### 2. Forgot password / forgot PIN (no teacher needed)
+- **Teachers:** on the login screen, tap **Forgot password?** and type the username.
+  - A **6-digit code** is emailed to the account's **recovery email**. It expires in 15 minutes, allows at most 5 wrong tries, and at most 3 codes can be sent per hour.
+  - Each teacher adds a recovery email in **Settings → My account**. The coordinator can also set it in **Teacher accounts**.
+  - If the coordinator has no recovery email, the owner of the Google Sheet opens **Extensions → Apps Script**, chooses **resetCoordinatorPassword**, clicks **▶ Run**, and reads the temporary password in the log.
+- **Learners:** on the login screen, tap **Forgot my PIN?**. This works **only on the learner's own registered phone**, and only after they have set up PIN recovery once.
+  - **Setting up:** the home screen shows *"Protect your account → Set up now"*. The learner enters their **birthday** plus a secret **recovery question and answer**.
+  - If the school's records have the learner's birthday (Import list column 9, or Edit learner), it must match.
+  - **Resetting:** the learner answers the birthday and the question, then types a new PIN.
+  - After 5 wrong answers, PIN reset is locked for 24 hours. Every attempt is logged in 🛡 Security.
+  - On any other phone the learner must ask the teacher (**Reset PIN**). A teacher can also **Reset PIN recovery** in the learner's profile.
+- ⚠ **After updating to v1.6, run `authorizeEmail` once** in Apps Script (choose it, click ▶ Run, then **Allow**) so the app may send reset emails. Then deploy a **New version**.
+
+### 3. Import a test from a file
+**Tests → ⇪ Import test from a file.** You can import:
+- a **Word .docx** (Google Docs: File → Download → .docx)
+- an **Excel .xlsx**, **CSV** or **text** file
+- a PEARL **.json** test
+- or pasted text
+
+The app finds the following by itself:
+- **parts** (Part I, Test II, I. VOCABULARY …)
+- **directions** and **reading passages**
+- **numbered questions**, including Word's automatic numbering, and **choices A–D**
+- the **answer key**: an *Answer Key* list or table at the end, *Answer: B* under a question, an **\*** before the right choice, or the right choice highlighted or bold in Word
+- **True/False**, **short answer** and **essay** items
+
+A preview shows how many items and answers were found. Tap **Save test now** or **Review in the test builder**. The **Excel/CSV template** (Format tips → Download) has columns for Part, **Skill**, Passage, Type, Question, A–D, Answer and Points. PDF files: open them in Word or Google Docs and save as .docx first.
+
+### 4. Item analysis and intervention
+Open a test's **Results**, then choose one of these:
+- **📊 Item analysis.** For each item:
+  - **difficulty index** (p) and **discrimination index** (D), using the upper and lower 27%
+  - a **distractor count** for A–D
+  - the decision **Retain / Revise / Reject**
+  - the **least mastered items** (below 75%, which you can change in Settings)
+  - examinees, mean score, MPS and SD
+- **🩹 Intervention plan.** It shows:
+  - the least-learned skills, ordered by priority
+  - how many and which learners need intervention (50% or below)
+  - the least-mastered items
+  - suggested activities, time frame, person responsible and expected outcome (type in the dashed cells before printing)
+  - the learners in the lowest comprehension level
+
+The same reports are in **🖨 Reports**, which also has **Reading Skills Profile** and **Daily Quiz Skills**.
+
+### 5. Reading skills: Vocabulary, Literal, Inferential, Knowledge Construction, Reading Comprehension
+- In the **test builder**, set the **Skill area** of each part. You can also set it per item. The app guesses the skill from titles like "Part II. Inferential Comprehension".
+- **🧠 Reading skills profile** (pre-test vs post-test) shows:
+  - each domain's mean %, learners above 50%, the gain, and a DepEd descriptive mastery level
+  - the **priority areas for intervention**
+  - the mean per section
+  - learners per comprehension level
+  - every learner's skill %
+- **Daily quizzes** count too. By default, questions 1–5 of each daily quiz map to Vocabulary, Literal, Inferential, Knowledge Construction and Knowledge Construction. Change the map in **Settings → Reading skills analysis**, or per question in **Materials → Edit**. The Dashboard shows a *Reading skills (daily quizzes)* card.
+
+### 6. Scoring and interpretation (Pre-test / Post-test)
+**Settings → 📏 Scoring & interpretation**
+- **Adopt the PEARL standard** (default, from the Implementation Manual): **Percentage Score** = Total No. of Correct Responses ÷ Total No. of Items × 100.
+  - **0–50% Emerging** · **51–75% Developing** · **76–100% At Grade Level**, with their descriptions
+- **Customize:** your own bands, level names, descriptions and placement levels. **Start again from the PEARL standard** brings the PEARL table back.
+- In each test, **Parts counted in the Percentage Score** lets you count only, for example, the 20 comprehension items (as in the PEARL instrument). The sample pre-test and post-test now include 20 comprehension items in five passages and count only those.
+- Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 ## Replicating in other schools
 
@@ -277,6 +358,7 @@ Every school uses **its own copy** of the database:
 - **400 learners at once:** Google limits how many requests run at the same time. When it's busy, the app retries by itself, with random waits, until everything uploads.
 - **Learners' PINs** are stored scrambled (hashed), never as plain text. Only signed-in teachers can play recordings.
 - **WATCH times** come from the moment the learner finished on their phone, so working offline still counts. ⚠ marks a phone whose clock looks wrong.
+- **Updating to v1.6:** paste the new `Code.gs`, **run `authorizeEmail` once and click Allow** (for password-reset emails), deploy a **New version**, and upload the files of **PEARL-App-UPDATE.zip** to GitHub. New sheet columns (Email, Birth, recovery, Answers, Flags) are added automatically, and old quiz answers are copied for the skills analysis.
 - **Updating to v1.5:** paste the new `Code.gs`, deploy a **New version**, and upload all app files to GitHub. The first time you start a new school year, Google may ask you to allow the script to create files in Drive (for the archive copy). Click **Allow**.
 - **Updating to v1.4:** paste the new `Code.gs`, deploy a **New version**, and upload all app files to GitHub.
 - **Updating to v1.3:** paste the new `Code.gs`, deploy a **New version**, and upload all app files to GitHub. Work checked before v1.3 is credited to the teacher by name.
@@ -289,6 +371,8 @@ Every school uses **its own copy** of the database:
 
 | Problem | Fix |
 |---|---|
+| Forgot password (teacher) | **Forgot password?** on the login screen; a code goes to the recovery email. No email saved: the coordinator resets it in Teacher accounts. |
+| Forgot PIN (learner) | **Forgot my PIN?** on their own phone (after setting up PIN recovery), or the teacher taps **Reset PIN**. |
 | "Could not connect" | Check that the URL ends in `/exec` and that access is set to **Anyone**. |
 | A learner sees "LRN not found" | The learner must be in **Learners**. Then the learner taps **Download / update data** while online. |
 | "Wrong PIN" | A teacher uses **Learners → Reset PIN**. With the box left blank, the PIN goes back to the last 4 digits of the LRN. |
@@ -298,4 +382,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.5.1 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.6.0 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*

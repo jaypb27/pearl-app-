@@ -7,17 +7,17 @@
  * Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone
  */
 
-var APP_VERSION = '1.5.0';
+var APP_VERSION = '1.6.0';
 var CHUNK = 45000; // safe size per cell (Sheets limit is 50,000 chars)
 
 var SHEETS = {
   Settings: ['Key', 'Value'],
-  Users: ['Username', 'Name', 'Role', 'Sections', 'PassHash', 'Active', 'Created'],
-  Students: ['LRN', 'LastName', 'FirstName', 'MiddleName', 'Sex', 'Grade', 'Section', 'Level', 'PinHash', 'Active', 'LevelSince', 'Updated', 'Device', 'DeviceInfo', 'Cycle', 'CycleAt'],
+  Users: ['Username', 'Name', 'Role', 'Sections', 'PassHash', 'Active', 'Created', 'Email'],
+  Students: ['LRN', 'LastName', 'FirstName', 'MiddleName', 'Sex', 'Grade', 'Section', 'Level', 'PinHash', 'Active', 'LevelSince', 'Updated', 'Device', 'DeviceInfo', 'Cycle', 'CycleAt', 'Birth', 'RecQ', 'RecHash'],
   Lessons: ['ID', 'Level', 'Week', 'Day', 'Title', 'Kind', 'Updated', 'JSON1', 'JSON2', 'JSON3'],
   Assessments: ['ID', 'Title', 'Type', 'Open', 'Updated', 'JSON1', 'JSON2', 'JSON3', 'JSON4'],
-  Daily: ['RecID', 'LRN', 'Name', 'Section', 'Level', 'Day', 'LessonID', 'Title', 'QuizScore', 'QuizTotal', 'Written', 'WordCount', 'VocabUsed', 'AudioStatus', 'AudioSec', 'AudioFileID', 'AudioLink', 'StartedAt', 'CompletedAt', 'SyncedAt', 'Device', 'DataJSON', 'AutoCheck', 'Cycle'],
-  Results: ['RecID', 'LRN', 'Name', 'Section', 'Level', 'AssessmentID', 'Title', 'Type', 'AutoScore', 'AutoTotal', 'ManualPending', 'CompletedAt', 'SyncedAt', 'DataJSON'],
+  Daily: ['RecID', 'LRN', 'Name', 'Section', 'Level', 'Day', 'LessonID', 'Title', 'QuizScore', 'QuizTotal', 'Written', 'WordCount', 'VocabUsed', 'AudioStatus', 'AudioSec', 'AudioFileID', 'AudioLink', 'StartedAt', 'CompletedAt', 'SyncedAt', 'Device', 'DataJSON', 'AutoCheck', 'Cycle', 'Answers'],
+  Results: ['RecID', 'LRN', 'Name', 'Section', 'Level', 'AssessmentID', 'Title', 'Type', 'AutoScore', 'AutoTotal', 'ManualPending', 'CompletedAt', 'SyncedAt', 'DataJSON', 'Flags'],
   Grades: ['RecID', 'Kind', 'By', 'At', 'JSON'],
   LevelHistory: ['At', 'LRN', 'Name', 'From', 'To', 'Reason', 'By'],
   Logins: ['At', 'LRN', 'Name', 'Device', 'Event', 'Detail', 'DeviceInfo', 'Verified']
@@ -47,14 +47,15 @@ function handle_(req) {
   try {
     ensureSheets_();
     var a = req.action;
-    var pub = { info: info_, setup: setup_, login: login_, pull: pull_, submitDaily: submitDaily_, submitResult: submitResult_, myProgress: myProgress_, changePin: changePin_, board: board_, bindDevice: bindDevice_, logEvents: logEvents_ };
+    var pub = { info: info_, setup: setup_, login: login_, pull: pull_, submitDaily: submitDaily_, submitResult: submitResult_, myProgress: myProgress_, changePin: changePin_, board: board_, bindDevice: bindDevice_, logEvents: logEvents_,
+      forgotStart: forgotStart_, forgotFinish: forgotFinish_, pinRecoveryInfo: pinRecoveryInfo_, pinRecover: pinRecover_, setRecovery: setRecovery_ };
     if (pub[a] && !req.sy) return pub[a](req);
     var user = auth_(req.token);
     if (!user) return { ok: false, error: 'Your session expired. Please log in again.', auth: false };
     if (req.sy) { // reading a past school year (read-only, except late checking)
       var arc = archiveOf_('id', req.sy);
       if (!arc) return { ok: false, error: 'That school year archive was not found.' };
-      var ro = { pull: pull_, dashboard: dashboard_, studentDetail: studentDetail_, getAudio: getAudio_, teacherStats: teacherStats_, security: security_, grade: grade_, gradeMany: gradeMany_ };
+      var ro = { pull: pull_, dashboard: dashboard_, studentDetail: studentDetail_, getAudio: getAudio_, teacherStats: teacherStats_, security: security_, grade: grade_, gradeMany: gradeMany_, testAnalysis: testAnalysis_ };
       if (!ro[a]) return { ok: false, error: 'SY ' + arc.sy + ' is archived. Its records can be viewed and checked, but not changed. Switch to the current school year to make changes.' };
       return inYear_(arc, function () { var r = ro[a](req, user); if (r && a === 'pull') { r.archive = arc; r.stamps = {}; } return r; });
     }
@@ -64,7 +65,8 @@ function handle_(req) {
       setLevels: setLevels_, saveLessons: saveLessons_, deleteLessons: deleteLessons_,
       saveAssessment: saveAssessment_, deleteAssessment: deleteAssessment_,
       saveUser: saveUser_, deleteUser: deleteUser_, changePassword: changePassword_,
-      resetDevices: resetDevices_, security: security_, setShared: setShared_, teacherStats: teacherStats_, closeYear: closeYear_
+      resetDevices: resetDevices_, security: security_, setShared: setShared_, teacherStats: teacherStats_, closeYear: closeYear_,
+      testAnalysis: testAnalysis_, resetRecovery: resetRecovery_, setMyEmail: setMyEmail_
     };
     if (!t[a]) return { ok: false, error: 'Unknown action: ' + a };
     var admOnly = { saveSettings: 1, saveUser: 1, deleteUser: 1, deleteLessons: 1, closeYear: 1 };
@@ -106,7 +108,20 @@ function ensureSheets_() {
   if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
   if (!p.getProperty('SALT')) p.setProperty('SALT', Utilities.getUuid().replace(/-/g, '').slice(0, 16));
   if (!p.getProperty('SECRET')) p.setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
+  try { migrateAnswers_(); } catch (e) { }
   p.setProperty('SHEETS_OK', APP_VERSION);
+}
+/* v1.6: copy daily quiz answers (e.g. "ABACD") into their own column so skill analysis stays fast */
+function migrateAnswers_() {
+  var sh = sheet_('Daily'), n = sh.getLastRow();
+  if (n < 2) return;
+  var v = sh.getRange(2, 22, n - 1, 4).getValues(), changed = false;
+  var out = v.map(function (r) {
+    if (r[3] !== '' && r[3] != null) return [r[3]];
+    try { var d = JSON.parse(r[0] || '{}'); if (d.quiz && d.quiz.length) { changed = true; return [d.quiz.join('')]; } } catch (e) { }
+    return [r[3] || ''];
+  });
+  if (changed) sh.getRange(2, 25, n - 1, 1).setValues(out);
 }
 
 function sheet_(name) { return ss_().getSheetByName(name); }
@@ -197,12 +212,41 @@ function canSee_(user, section) {
 }
 
 function stuObj_(r) {
-  return { lrn: String(r[0]), last: r[1], first: r[2], middle: r[3], sex: r[4], grade: String(r[5]), section: r[6], level: r[7], pin: r[8], active: !(r[9] === false || String(r[9]) === 'false'), levelSince: r[10], device: String(r[12] || ''), deviceInfo: r[13] || '', cycle: Number(r[14]) || 0, cycleAt: r[15] || '' };
+  return { lrn: String(r[0]), last: r[1], first: r[2], middle: r[3], sex: r[4], grade: String(r[5]), section: r[6], level: r[7], pin: r[8], active: !(r[9] === false || String(r[9]) === 'false'), levelSince: r[10], device: String(r[12] || ''), deviceInfo: r[13] || '', cycle: Number(r[14]) || 0, cycleAt: r[15] || '', birth: normDate_(r[16]), recQ: r[17] || '', recSet: !!r[18] };
 }
 function studentMap_() {
   var m = {};
   rows_('Students').forEach(function (r) { if (r[0] !== '') m[String(r[0])] = stuObj_(r); });
   return m;
+}
+function normDate_(v) { // any date form -> yyyy-MM-dd
+  if (!v) return '';
+  var s = String(v).trim(), m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s);
+  if (m) return m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2); // MM/DD/YYYY (DepEd forms)
+  var d = new Date(s); if (!isNaN(d)) return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  return '';
+}
+/* ---- opening schedule (same rules as the app: js/core.js P.releasedDay) ---- */
+function schedDays_(sc, total) {
+  var out = [], days = sc.days && sc.days.length ? sc.days : [1, 2, 3, 4, 5], skip = {};
+  (sc.skip || []).forEach(function (x) { skip[String(x.date || x)] = 1; });
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(sc.start || ''));
+  if (!m) return out;
+  var t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  for (var i = 0; i < 800 && out.length < total; i++, t += 864e5) {
+    var d = new Date(t), key = d.toISOString().slice(0, 10);
+    if (days.indexOf(d.getUTCDay()) >= 0 && !skip[key]) out.push(key);
+  }
+  return out;
+}
+function released_(st, when) {
+  var total = Number(st.totalDays) || 40, sc = st.schedule || {};
+  if (sc.mode !== 'auto') return Math.min(total, Number(st.releasedDay) || total);
+  var tz = sc.tz || Session.getScriptTimeZone(), d = when || new Date();
+  var today = Utilities.formatDate(d, tz, 'yyyy-MM-dd'), hm = Utilities.formatDate(d, tz, 'HH:mm'), open = sc.time || '07:30';
+  return schedDays_(sc, total).filter(function (k) { return k < today || (k === today && hm >= open); }).length;
 }
 function fullName_(s) { return (s.last + ', ' + s.first + (s.middle ? ' ' + String(s.middle).charAt(0) + '.' : '')).trim(); }
 function checkStudent_(lrn, hash) {
@@ -250,6 +294,7 @@ function pull_(req) {
   if (have.settings !== st.settings) res.settings = settingsObj_();
   if (have.students !== st.students) {
     res.students = rows_('Students').filter(function (r) { return r[0] !== ''; }).map(stuObj_);
+    if (!user) res.students.forEach(function (s) { delete s.birth; }); // birthdays only for signed-in teachers
   }
   if (have.lessons !== st.lessons) {
     res.lessons = rows_('Lessons').filter(function (r) { return r[0]; }).map(function (r) { return unpack_([r[7], r[8], r[9]]); });
@@ -258,9 +303,10 @@ function pull_(req) {
     res.assessments = rows_('Assessments').filter(function (r) { return r[0]; }).map(function (r) { var a = unpack_([r[5], r[6], r[7], r[8]]); a.open = r[3] === true || String(r[3]) === 'true'; return a; });
   }
   if (user && have.users !== st.users) {
-    res.users = rows_('Users').map(function (r) { return { username: r[0], name: r[1], role: r[2], sections: String(r[3]), active: !(r[5] === false || String(r[5]) === 'false') }; });
+    res.users = rows_('Users').map(function (r) { var o = { username: r[0], name: r[1], role: r[2], sections: String(r[3]), active: !(r[5] === false || String(r[5]) === 'false'), hasEmail: !!r[7] }; if (user.role === 'admin' || String(r[0]).toLowerCase() === String(user.username).toLowerCase()) o.email = r[7] || ''; return o; });
   }
   if (user) res.user = user;
+  res.now = now_();
   return res;
 }
 
@@ -303,12 +349,15 @@ function submitDailyIn_(req, late) {
   var label = (r.level || s.level) + '_Day' + ('0' + r.day).slice(-2);
   var au = saveAudio_(req.audio, s, label);
   var syncedAt = now_();
-  var data = { quiz: r.quiz, written: r.written, reflection: r.reflection, vocabUsed: r.vocabUsed, steps: r.steps, mime: req.audio && req.audio.mime, autoCheck: r.autoCheck || null };
-  var ac = r.autoCheck ? r.autoCheck.total + '/' + r.autoCheck.max + ((r.autoCheck.flags || []).length ? ' ' + r.autoCheck.flags.join(',') : '') : '';
+  var st = settingsObj_(), early = false;
+  if (!late) { try { early = Number(r.day) > released_(st, new Date()); } catch (e) { } } // done before its scheduled opening (phone clock changed?)
+  var data = { quiz: r.quiz, written: r.written, reflection: r.reflection, vocabUsed: r.vocabUsed, steps: r.steps, mime: req.audio && req.audio.mime, autoCheck: r.autoCheck || null, early: early };
+  var fl = ((r.autoCheck && r.autoCheck.flags) || []).slice(); if (early) fl.push('early');
+  var ac = r.autoCheck ? r.autoCheck.total + '/' + r.autoCheck.max + (fl.length ? ' ' + fl.join(',') : '') : (early ? '- early' : '');
   withLock_(function () {
     append_('Daily', [r.id, s.lrn, fullName_(s), s.section, r.level || s.level, r.day, r.lessonId, r.title, r.score, r.total,
       (r.written || []).join('').trim() ? 'Y' : 'N', r.wordCount || 0, (r.vocabUsed || []).join(', '), r.audioStatus || (au.id ? 'recorded' : 'none'),
-      r.audioSec || 0, au.id, au.url, r.startedAt || '', r.completedAt || syncedAt, syncedAt, r.device || '', JSON.stringify(data), ac, r.cycle != null ? Number(r.cycle) : s.cycle]);
+      r.audioSec || 0, au.id, au.url, r.startedAt || '', r.completedAt || syncedAt, syncedAt, r.device || '', JSON.stringify(data), ac, r.cycle != null ? Number(r.cycle) : s.cycle, (r.quiz || []).join('')]);
   });
   return { ok: true, id: r.id, syncedAt: syncedAt };
 }
@@ -321,13 +370,22 @@ function submitResultIn_(req, late) {
   var audios = {};
   (req.audios || []).forEach(function (a) { var x = saveAudio_(a, s, 'Assessment_' + r.assessmentId + '_' + a.itemId); audios[a.itemId] = x; });
   var syncedAt = now_();
-  var data = { answers: r.answers, auto: r.auto, audios: audios, levelAtTest: r.level, leaves: r.leaves || 0, autoSubmitted: !!r.autoSubmitted, device: r.device || '' };
+  var A = assessmentById_(r.assessmentId), flags = [], done = String(r.completedAt || syncedAt);
+  if (A && A.closesIso && done > addMin_(A.closesIso, 2)) flags.push('late');
+  if (A && A.opensIso && done < addMin_(A.opensIso, -2)) flags.push('early');
+  if (r.autoSubmitted) flags.push('auto-submitted');
+  var data = { answers: r.answers, auto: r.auto, audios: audios, levelAtTest: r.level, leaves: r.leaves || 0, autoSubmitted: !!r.autoSubmitted, device: r.device || '', flags: flags };
   withLock_(function () {
-    append_('Results', [r.id, s.lrn, fullName_(s), s.section, r.level || s.level, r.assessmentId, r.title, r.type, r.autoScore, r.autoTotal, r.manualPending || 0, r.completedAt || syncedAt, syncedAt, JSON.stringify(data)]);
+    append_('Results', [r.id, s.lrn, fullName_(s), s.section, r.level || s.level, r.assessmentId, r.title, r.type, r.autoScore, r.autoTotal, r.manualPending || 0, r.completedAt || syncedAt, syncedAt, JSON.stringify(data), flags.join(',')]);
   });
   return { ok: true, id: r.id, syncedAt: syncedAt };
 }
 
+function addMin_(iso, m) { return new Date(new Date(iso).getTime() + m * 6e4).toISOString(); }
+function assessmentById_(id) {
+  var r = rows_('Assessments').filter(function (x) { return x[0] === id; })[0];
+  return r ? unpack_([r[5], r[6], r[7], r[8]]) : null;
+}
 function changePin_(req) {
   var s = checkStudent_(req.lrn, req.pinHash);
   if (!req.newHash) return { ok: false, error: 'Missing new PIN' };
@@ -354,7 +412,7 @@ function gradesMap_() {
 function dailySummary_(filterFn) {
   var seen = {}, out = [], g = gradesMap_();
   var sh = sheet_('Daily'), n = sh.getLastRow();
-  var auto = n > 1 ? sh.getRange(2, 23, n - 1, 2).getValues() : [];
+  var auto = n > 1 ? sh.getRange(2, 23, n - 1, 3).getValues() : [];
   rows_('Daily', 21).forEach(function (r, ri) {
     if (!r[0] || seen['id' + r[0]]) return;
     seen['id' + r[0]] = 1;
@@ -363,23 +421,23 @@ function dailySummary_(filterFn) {
     if (seen[k]) return; seen[k] = 1;
     if (filterFn && !filterFn(r)) return;
     var gr = g[r[0]];
-    out.push([r[0], String(r[1]), r[4], r[5], r[6], r[8], r[9], r[10], r[11], r[13], r[14], r[18], r[19], r[3], gr ? gr.g : null, r[15] ? 1 : 0, r[12], auto[ri] ? String(auto[ri][0] || '') : '', cyc, gr ? gr.firstBy : '', gr ? gr.firstAt : '']);
+    out.push([r[0], String(r[1]), r[4], r[5], r[6], r[8], r[9], r[10], r[11], r[13], r[14], r[18], r[19], r[3], gr ? gr.g : null, r[15] ? 1 : 0, r[12], auto[ri] ? String(auto[ri][0] || '') : '', cyc, gr ? gr.firstBy : '', gr ? gr.firstAt : '', auto[ri] ? String(auto[ri][2] || '') : '']);
   });
   return out;
 }
-var DAILY_FIELDS = ['id', 'lrn', 'level', 'day', 'lessonId', 'score', 'total', 'written', 'words', 'audioStatus', 'audioSec', 'completedAt', 'syncedAt', 'section', 'grade', 'hasAudio', 'vocabUsed', 'auto', 'cycle', 'gradedBy', 'gradedAt'];
+var DAILY_FIELDS = ['id', 'lrn', 'level', 'day', 'lessonId', 'score', 'total', 'written', 'words', 'audioStatus', 'audioSec', 'completedAt', 'syncedAt', 'section', 'grade', 'hasAudio', 'vocabUsed', 'auto', 'cycle', 'gradedBy', 'gradedAt', 'answers'];
 
 function resultsSummary_(filterFn) {
   var seen = {}, out = [], g = gradesMap_();
-  rows_('Results', 13).forEach(function (r) {
+  rows_('Results').forEach(function (r) {
     if (!r[0] || seen[r[0]]) return; seen[r[0]] = 1;
     if (filterFn && !filterFn(r)) return;
     var gr = g[r[0]];
-    out.push([r[0], String(r[1]), r[4], r[5], r[7], r[8], r[9], r[10], r[11], r[3], gr ? gr.g : null, gr ? gr.firstBy : '', gr ? gr.firstAt : '']);
+    out.push([r[0], String(r[1]), r[4], r[5], r[7], r[8], r[9], r[10], r[11], r[3], gr ? gr.g : null, gr ? gr.firstBy : '', gr ? gr.firstAt : '', r[14] || '']);
   });
   return out;
 }
-var RESULT_FIELDS = ['id', 'lrn', 'level', 'assessmentId', 'type', 'autoScore', 'autoTotal', 'manualPending', 'completedAt', 'section', 'grade', 'gradedBy', 'gradedAt'];
+var RESULT_FIELDS = ['id', 'lrn', 'level', 'assessmentId', 'type', 'autoScore', 'autoTotal', 'manualPending', 'completedAt', 'section', 'grade', 'gradedBy', 'gradedAt', 'flags'];
 
 /* WATCH board + my progress for students (no auth needed for the board: names + times only) */
 function board_(req) {
@@ -439,6 +497,7 @@ function closeYear_(req, user) {
     var st = settingsObj_();
     st.archives = (st.archives || []).concat([arc]);
     st.schoolYear = newSy; st.syId = Utilities.getUuid().slice(0, 8); st.releasedDay = 1; st.sharedDevices = st.sharedDevices || [];
+    st.schedule = Object.assign({}, st.schedule || {}, { mode: 'manual', start: '', skip: [] }); // set the new year's Day 1 date in Settings
     writeAll_('Settings', Object.keys(st).map(function (k) { return [k, JSON.stringify(st[k])]; }));
     ['settings', 'students', 'assessments'].forEach(stamp_);
     return { ok: true, archive: arc, kept: kept, syId: st.syId };
@@ -604,7 +663,7 @@ function pickCheckers_(cfg, tlist, learner, level, day) {
  * A teacher is assigned to the sections listed in their account (accounts with ALL are coordinators/monitors). */
 function teacherStats_(req, user) {
   var days = Number(req.days) || 30, since = new Date(Date.now() - days * 864e5).toISOString();
-  var sm = studentMap_(), st = settingsObj_(), released = Number(st.releasedDay) || 40;
+  var sm = studentMap_(), st = settingsObj_(), released = released_(st) || 1;
   var users = rows_('Users').filter(function (r) { return r[0] && !(r[5] === false || String(r[5]) === 'false'); })
     .map(function (r) { return { username: String(r[0]), name: r[1], role: r[2], sections: String(r[3] || 'ALL').split(',').map(function (x) { return x.trim(); }).filter(Boolean) }; });
   var byName = {}; users.forEach(function (u) { byName[String(u.name).toLowerCase()] = u.username; byName[u.username.toLowerCase()] = u.username; });
@@ -695,7 +754,7 @@ function saveStudents_(req, user) {
       var i = idx[lrn];
       if (i === undefined) {
         var pin = s.newPin ? pinHash_(lrn, s.newPin) : pinHash_(lrn, defaultPin_(lrn));
-        rows.push([lrn, s.last || '', s.first || '', s.middle || '', s.sex || '', s.grade || '', s.section || '', s.level || 'Beginner', pin, s.active !== false, now_(), now_()]);
+        rows.push([lrn, s.last || '', s.first || '', s.middle || '', s.sex || '', s.grade || '', s.section || '', s.level || 'Beginner', pin, s.active !== false, now_(), now_(), '', '', 0, '', normDate_(s.birth), '', '']);
         idx[lrn] = rows.length - 1; added++;
       } else {
         var r = rows[i];
@@ -703,6 +762,7 @@ function saveStudents_(req, user) {
         r[1] = s.last != null ? s.last : r[1]; r[2] = s.first != null ? s.first : r[2]; r[3] = s.middle != null ? s.middle : r[3];
         r[4] = s.sex != null ? s.sex : r[4]; r[5] = s.grade != null ? s.grade : r[5]; r[6] = s.section != null ? s.section : r[6];
         r[7] = s.level || r[7]; if (s.active != null) r[9] = s.active; if (s.newPin) r[8] = pinHash_(lrn, s.newPin); r[11] = now_();
+        if (s.birth) r[16] = normDate_(s.birth);
         updated++;
       }
     });
@@ -807,10 +867,10 @@ function saveUser_(req, user) {
     var i = -1; rows.forEach(function (r, j) { if (String(r[0]).toLowerCase() === String(u.username).toLowerCase()) i = j; });
     if (i < 0) {
       if (!u.passHash) return { ok: false, error: 'Password is required for a new account.' };
-      rows.push([String(u.username).trim(), u.name || u.username, u.role || 'teacher', u.sections || 'ALL', u.passHash, u.active !== false, now_()]);
+      rows.push([String(u.username).trim(), u.name || u.username, u.role || 'teacher', u.sections || 'ALL', u.passHash, u.active !== false, now_(), String(u.email || '').trim()]);
     } else {
       var r = rows[i]; r[1] = u.name || r[1]; r[2] = u.role || r[2]; r[3] = u.sections != null ? u.sections : r[3];
-      if (u.passHash) r[4] = u.passHash; if (u.active != null) r[5] = u.active;
+      if (u.passHash) r[4] = u.passHash; if (u.active != null) r[5] = u.active; if (u.email != null) r[7] = String(u.email).trim();
     }
     writeAll_('Users', rows);
     return { ok: true, stamp: stamp_('users') };
@@ -835,11 +895,163 @@ function changePassword_(req, user) {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* v1.6 — Forgot password (teachers: code by email) and PIN recovery    */
+/* (learners: only on their own registered phone + birthday + answer)   */
+/* ------------------------------------------------------------------ */
+function maskEmail_(e) { var p = String(e).split('@'); return p[0].charAt(0) + '•••' + (p[0].length > 1 ? p[0].slice(-1) : '') + '@' + (p[1] || ''); }
+function tries_(key, max, hours) { // simple lockout counter kept in script properties
+  var p = props_(), o = {}; try { o = JSON.parse(p.getProperty(key) || '{}'); } catch (e) { }
+  if (o.until && o.until > Date.now()) return { locked: true, until: o.until };
+  if (o.until && o.until <= Date.now()) o = {};
+  return {
+    fail: function () { o.n = (o.n || 0) + 1; if (o.n >= max) o.until = Date.now() + hours * 36e5; p.setProperty(key, JSON.stringify(o)); return max - o.n; },
+    clear: function () { p.setProperty(key, '{}'); }
+  };
+}
+function forgotStart_(req) {
+  var un = String(req.username || '').trim().toLowerCase();
+  var r = rows_('Users').filter(function (x) { return String(x[0]).toLowerCase() === un && !(x[5] === false || String(x[5]) === 'false'); })[0];
+  if (!r) return { ok: false, error: 'Account not found. Check the spelling of your username.' };
+  var email = String(r[7] || '').trim();
+  if (!email) return { ok: false, error: r[2] === 'admin' ? 'No recovery email is saved for this account. The owner of the Google Sheet can open Extensions → Apps Script and run resetCoordinatorPassword.' : 'No recovery email is saved for this account. Ask the Program Coordinator to reset your password, then add your email in Settings → My account.' };
+  var p = props_(), key = 'RC_' + un, o = {}; try { o = JSON.parse(p.getProperty(key) || '{}'); } catch (e) { }
+  var hour = Date.now() - 36e5; o.sent = (o.sent || []).filter(function (t) { return t > hour; });
+  if (o.sent.length >= 3) return { ok: false, error: 'Too many codes were requested. Please wait an hour and try again.' };
+  var code = String(Math.floor(100000 + Math.random() * 900000));
+  o.hash = sha_(salt_() + '|code|' + un + '|' + code); o.exp = Date.now() + 15 * 6e4; o.n = 0; o.sent.push(Date.now());
+  p.setProperty(key, JSON.stringify(o));
+  var st = settingsObj_(), app = (st.appName || 'PEARL') + ' App';
+  MailApp.sendEmail({ to: email, subject: app + ' password reset code: ' + code, name: app + ' — ' + (st.schoolName || ''),
+    htmlBody: '<div style="font-family:Arial,sans-serif;max-width:480px"><h2 style="color:#8E1B5A">' + app + '</h2><p>Hello ' + r[1] + ',</p><p>Someone (hopefully you) asked to reset the password of the account <b>' + r[0] + '</b>.</p>' +
+      '<p style="font-size:30px;letter-spacing:8px;font-weight:bold;color:#8E1B5A">' + code + '</p><p>Type this code in the app within <b>15 minutes</b>. If you did not ask for this, ignore this email — your password stays the same.</p><p style="color:#888;font-size:12px">' + (st.schoolName || '') + '</p></div>',
+    body: 'Your ' + app + ' password reset code is ' + code + '. It expires in 15 minutes. If you did not ask for this, ignore this email.' });
+  withLock_(function () { logRow_('', r[1], '', 'reset-code-sent', 'Account ' + r[0] + ' · sent to ' + maskEmail_(email), String(req.info || '').slice(0, 120), true); });
+  return { ok: true, sentTo: maskEmail_(email), demoCode: (typeof PEARL_DEMO_MAIL !== 'undefined') ? code : undefined };
+}
+function forgotFinish_(req) {
+  var un = String(req.username || '').trim().toLowerCase(), p = props_(), key = 'RC_' + un, o = {};
+  try { o = JSON.parse(p.getProperty(key) || '{}'); } catch (e) { }
+  if (!o.hash || !o.exp || o.exp < Date.now()) return { ok: false, error: 'The code has expired. Tap "Send a new code".' };
+  if ((o.n || 0) >= 5) return { ok: false, error: 'Too many wrong codes. Tap "Send a new code".' };
+  if (sha_(salt_() + '|code|' + un + '|' + String(req.code || '').trim()) !== o.hash) { o.n = (o.n || 0) + 1; p.setProperty(key, JSON.stringify(o)); return { ok: false, error: 'Wrong code. ' + Math.max(0, 5 - o.n) + ' tries left.' }; }
+  if (!req.passHash) return { ok: false, error: 'Please type a new password.' };
+  return withLock_(function () {
+    var rows = rows_('Users'), r = rows.filter(function (x) { return String(x[0]).toLowerCase() === un; })[0];
+    if (!r) return { ok: false, error: 'Account not found.' };
+    r[4] = req.passHash; writeAll_('Users', rows.filter(function (x) { return x[0]; }));
+    p.setProperty(key, '{}');
+    logRow_('', r[1], '', 'password-reset', 'Account ' + r[0] + ' reset its own password with an email code', String(req.info || '').slice(0, 120), true);
+    return { ok: true };
+  });
+}
+/* learner saves a recovery question + birthday once (needs internet) */
+function setRecovery_(req) {
+  var s = checkStudent_(req.lrn, req.pinHash), b = normDate_(req.birth);
+  if (!b || !req.q || !req.ansHash) return { ok: false, error: 'Please answer all the questions.' };
+  if (s.birth && s.birth !== b) return { ok: false, error: 'Your birthday does not match the school records. Please check it, or ask your teacher.' };
+  if (s.device && req.device && s.device !== req.device) return { ok: false, error: 'Set up PIN recovery on your own registered phone.' };
+  return withLock_(function () {
+    var rows = rows_('Students');
+    rows.forEach(function (r) { if (String(r[0]) === s.lrn) { r[16] = b; r[17] = String(req.q).slice(0, 120); r[18] = req.ansHash; r[11] = now_(); } });
+    writeAll_('Students', rows); stamp_('students');
+    logRow_(s.lrn, fullName_(s), req.device || '', 'recovery-set', 'PIN recovery set up', '', true);
+    return { ok: true };
+  });
+}
+function recoveryCheck_(lrn, device) {
+  var s = studentMap_()[String(lrn || '').replace(/\D/g, '')];
+  if (!s || !s.active) return { error: 'LRN not found. Please check it.' };
+  var lock = tries_('PR_' + s.lrn, 5, 24);
+  if (lock.locked) return { error: 'PIN reset is locked after too many wrong answers. Try again tomorrow, or ask your teacher.' };
+  if (!s.recSet) return { error: 'You have not set up PIN recovery yet. Please ask your teacher to reset your PIN.' };
+  if (!device || !s.device || s.device !== String(device)) return { error: 'For your safety, a PIN can be reset only on YOUR OWN registered phone. On another phone, ask your teacher to reset your PIN.', s: s };
+  return { s: s, lock: lock };
+}
+function pinRecoveryInfo_(req) {
+  var c = recoveryCheck_(req.lrn, req.device);
+  if (c.error) return { ok: false, error: c.error };
+  return { ok: true, q: c.s.recQ, first: c.s.first };
+}
+function pinRecover_(req) {
+  var c = recoveryCheck_(req.lrn, req.device);
+  if (c.error) { if (c.s) withLock_(function () { logRow_(c.s.lrn, fullName_(c.s), req.device, 'pin-reset-blocked', c.error.slice(0, 60), req.info, false); }); return { ok: false, error: c.error }; }
+  var s = c.s, row = rows_('Students').filter(function (r) { return String(r[0]) === s.lrn; })[0];
+  if (normDate_(req.birth) !== s.birth || String(req.ansHash) !== String(row[18])) {
+    var left = c.lock.fail();
+    withLock_(function () { logRow_(s.lrn, fullName_(s), req.device, 'pin-reset-failed', 'Wrong birthday or answer', req.info, false); });
+    return { ok: false, error: left > 0 ? 'The birthday or answer is not correct. ' + left + ' tries left.' : 'Too many wrong answers. PIN reset is locked for 24 hours. Ask your teacher.' };
+  }
+  if (!req.newHash) return { ok: false, error: 'Please type a new PIN.' };
+  c.lock.clear();
+  return withLock_(function () {
+    var rows = rows_('Students');
+    rows.forEach(function (r) { if (String(r[0]) === s.lrn) { r[8] = req.newHash; r[11] = now_(); } });
+    writeAll_('Students', rows); stamp_('students');
+    logRow_(s.lrn, fullName_(s), req.device, 'pin-reset-self', 'Reset own PIN on the registered phone', req.info, true);
+    return { ok: true };
+  });
+}
+function resetRecovery_(req, user) {
+  return withLock_(function () {
+    var set = {}; (req.lrns || []).forEach(function (l) { set[String(l)] = 1; });
+    var rows = rows_('Students'), n = 0;
+    rows.forEach(function (r) { if (set[String(r[0])] && canSee_(user, r[6])) { r[17] = ''; r[18] = ''; r[11] = now_(); n++; props_().setProperty('PR_' + r[0], '{}'); } });
+    writeAll_('Students', rows);
+    return { ok: true, count: n, stamp: stamp_('students') };
+  });
+}
+function setMyEmail_(req, user) {
+  var e = String(req.email || '').trim();
+  if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return { ok: false, error: 'Please type a valid email address.' };
+  return withLock_(function () {
+    var rows = rows_('Users');
+    rows.forEach(function (r) { if (String(r[0]).toLowerCase() === String(user.username).toLowerCase()) r[7] = e; });
+    writeAll_('Users', rows.filter(function (r) { return r[0]; }));
+    return { ok: true, stamp: stamp_('users') };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* v1.6 — Item analysis & skills: every learner's answers for one or    */
+/* more tests (only learners the teacher can see)                       */
+/* ------------------------------------------------------------------ */
+function testAnalysis_(req, user) {
+  var ids = {}; (req.ids || [req.assessmentId]).forEach(function (i) { if (i) ids[i] = 1; });
+  var sm = studentMap_(), g = gradesMap_(), seen = {}, out = [];
+  rows_('Results').forEach(function (r) {
+    if (!r[0] || seen[r[0]] || !ids[r[5]]) return; seen[r[0]] = 1;
+    var s = sm[String(r[1])]; if (!s || !canSee_(user, s.section)) return;
+    var d = {}; try { d = JSON.parse(r[13] || '{}'); } catch (e) { }
+    var gr = g[r[0]];
+    out.push({ id: r[0], lrn: s.lrn, assessmentId: r[5], section: s.section, sex: s.sex, level: r[4], answers: d.answers || {}, auto: d.auto || {}, manual: gr && gr.g ? gr.g.scores || {} : {}, graded: !!gr, manualPending: Number(r[10]) || 0, completedAt: r[11] });
+  });
+  return { ok: true, rows: out };
+}
+
+/** If the Program Coordinator forgot the password and has no recovery email:
+ *  the owner of this Google Sheet runs this function from the Apps Script editor.
+ *  The new temporary password is shown in the execution log. */
+function resetCoordinatorPassword() {
+  ensureSheets_();
+  var rows = rows_('Users'), r = rows.filter(function (x) { return x[2] === 'admin'; })[0];
+  if (!r) { Logger.log('No coordinator account found.'); return; }
+  var temp = 'pearl' + Math.floor(1000 + Math.random() * 9000);
+  r[4] = sha_(salt_() + '|' + String(r[0]).trim().toLowerCase() + '|' + temp);
+  writeAll_('Users', rows.filter(function (x) { return x[0]; }));
+  Logger.log('Coordinator username: ' + r[0] + '   Temporary password: ' + temp + '   (log in, then change it in Settings → My account)');
+}
+/** Run once after updating to v1.6 so the app may send password-reset emails. */
+function authorizeEmail() {
+  Logger.log('Emails left today: ' + MailApp.getRemainingDailyQuota() + '. Email permission is OK.');
+}
+
 /** Run this once from the editor if you want to authorize Drive and create the sheets before deploying. */
 function initialize() {
   ensureSheets_();
   saveAudio_(null, {}, '');
   var p = props_();
   if (!p.getProperty('AUDIO_FOLDER')) { var f = DriveApp.createFolder('PEARL App Audio Recordings'); p.setProperty('AUDIO_FOLDER', f.getId()); }
+  try { MailApp.getRemainingDailyQuota(); } catch (e) { }
   Logger.log('PEARL database is ready. Salt: ' + salt_());
 }

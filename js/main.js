@@ -134,7 +134,7 @@
     P.$('#app').innerHTML = authTop('Hello, Learner!', 'Log in with your LRN and PIN') + '<div class="auth-card">' +
       '<div class="card stack"><div class="field"><label class="f">LRN (Learner Reference Number)</label><input class="in big" id="lrn" inputmode="numeric" autocomplete="username" maxlength="14" placeholder="12-digit LRN"></div>' +
       '<div class="field"><label class="f">PIN</label><input class="in big" id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" placeholder="••••"></div>' +
-      '<button class="btn block lg" id="go">Start reading</button><p class="small muted center" id="msg">First time? Your PIN is the last 4 digits of your LRN unless your teacher gave you a different one.</p></div>' +
+      '<button class="btn block lg" id="go">Start reading</button><p class="small muted center" id="msg">First time? Your PIN is the last 4 digits of your LRN unless your teacher gave you a different one.</p><button class="linkbtn center small" id="forgot">Forgot my PIN?</button></div>' +
       '<div class="center small muted" style="margin-top:12px">' + P.icon('shield', 14) + ' Your account works on one phone only.</div><div class="center" style="margin-top:10px">' + P.syncChip() + '</div></div>' + P.credit();
     var go = function () {
       var lrn = P.$('#lrn').value.replace(/\D/g, ''), pin = P.$('#pin').value.trim(), msg = P.$('#msg');
@@ -173,14 +173,89 @@
     };
     P.$('#go').onclick = go;
     P.$('#pin').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+    P.$('#forgot').onclick = function () { forgotPin(P.$('#lrn').value.replace(/\D/g, '')); };
   };
+
+  /* ---------- v1.6: forgot PIN (learner, only on the registered phone) ---------- */
+  function forgotPin(lrn0) {
+    var m = P.modal('Forgot my PIN', '', { foot: '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="fn">Next</button>' }), step = 1, lrn = lrn0 || '';
+    var paint = function (q) {
+      m.querySelector('.mb').innerHTML = step === 1 ?
+        '<p class="small muted" style="margin-top:0">You can reset your PIN yourself <b>on your own registered phone</b> if you set up PIN recovery. You need internet.</p><div class="field"><label class="f">Your LRN</label><input class="in big" id="fl" inputmode="numeric" maxlength="14" value="' + esc(lrn) + '"></div><p class="small" id="fm" style="color:var(--bad)"></p>' :
+        '<p class="small muted" style="margin-top:0">Answer to prove this is your account.</p><div class="field"><label class="f">Your birthday</label><input class="in big" type="date" id="fb"></div><div class="field"><label class="f">' + esc(q) + '</label><input class="in big" id="fa" autocomplete="off"></div>' +
+        '<div class="field"><label class="f">New PIN (4–8 digits)</label><input class="in big" type="password" inputmode="numeric" maxlength="8" id="f1"></div><div class="field"><label class="f">Type the new PIN again</label><input class="in big" type="password" inputmode="numeric" maxlength="8" id="f2"></div><p class="small" id="fm" style="color:var(--bad)"></p>';
+      m.querySelector('#fn').textContent = step === 1 ? 'Next' : 'Reset my PIN';
+    };
+    paint();
+    m.querySelector('#fn').onclick = function (e) {
+      var msg = m.querySelector('#fm'), b = e.target;
+      if (step === 1) {
+        lrn = m.querySelector('#fl').value.replace(/\D/g, '');
+        if (!lrn) { msg.textContent = 'Please type your LRN.'; return; }
+        P.busy(b, true);
+        var salt = P.state.salt ? Promise.resolve() : P.api('info').then(function (i) { P.state.salt = i.salt; return P.kvSet('salt', i.salt); });
+        salt.then(function () { return P.api('pinRecoveryInfo', { lrn: lrn, device: P.deviceId() }); }).then(function (r) { P.busy(b, false); step = 2; paint(r.q); })
+          .catch(function (err) { P.busy(b, false); msg.textContent = err.network ? 'You need internet to reset your PIN.' : err.message; });
+        return;
+      }
+      var bd = m.querySelector('#fb').value, a = m.querySelector('#fa').value, n1 = m.querySelector('#f1').value, n2 = m.querySelector('#f2').value;
+      if (!bd || !a.trim()) { msg.textContent = 'Please answer both questions.'; return; }
+      if (!/^\d{4,8}$/.test(n1)) { msg.textContent = 'PIN must be 4 to 8 digits.'; return; }
+      if (n1 !== n2) { msg.textContent = 'The new PINs do not match.'; return; }
+      P.busy(b, true);
+      Promise.all([P.recHash(lrn, a), P.pinHash(lrn, n1)]).then(function (h) {
+        return P.api('pinRecover', { lrn: lrn, device: P.deviceId(), birth: bd, ansHash: h[0], newHash: h[1], info: P.deviceInfo() }).then(function () {
+          var st = P.state.students.find(function (x) { return x.lrn === lrn; }); if (st) { st.pin = h[1]; P.kvSet('students', P.state.students); }
+          m.close(); P.toast('Your PIN was changed ✓ Log in with your new PIN.', 'ok');
+          var f = P.$('#lrn'); if (f) f.value = lrn; var pf = P.$('#pin'); if (pf) { pf.value = ''; pf.focus(); }
+        });
+      }).catch(function (err) { P.busy(b, false); msg.textContent = err.network ? 'You need internet to reset your PIN.' : err.message; });
+    };
+  }
+
+  /* ---------- v1.6: forgot password (teacher, code sent to the registered email) ---------- */
+  function forgotPassword(u0) {
+    var m = P.modal('Forgot password', '', { foot: '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="fn">Send code</button>' }), step = 1, un = u0 || '', sentTo = '';
+    var paint = function () {
+      m.querySelector('.mb').innerHTML = step === 1 ?
+        '<p class="small muted" style="margin-top:0">We will send a 6-digit code to the email saved in your account. You need internet.</p><div class="field"><label class="f">Username</label><input class="in" id="fu" value="' + esc(un) + '" autocomplete="username"></div><p class="small" id="fm" style="color:var(--bad)"></p>' :
+        '<div class="note info small">A code was sent to <b>' + esc(sentTo) + '</b>. Check your inbox (and Spam). It expires in 15 minutes.</div><div class="field"><label class="f">6-digit code</label><input class="in big" id="fc" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>' +
+        '<div class="field"><label class="f">New password (at least 6 characters)</label><input class="in" type="password" id="f1" autocomplete="new-password"></div><div class="field"><label class="f">Type the new password again</label><input class="in" type="password" id="f2" autocomplete="new-password"></div>' +
+        '<p class="small" id="fm" style="color:var(--bad)"></p><button class="linkbtn small" id="again">Send a new code</button>';
+      m.querySelector('#fn').textContent = step === 1 ? 'Send code' : 'Change password';
+      var ag = m.querySelector('#again'); if (ag) ag.onclick = function () { step = 1; paint(); };
+    };
+    paint();
+    m.querySelector('#fn').onclick = function (e) {
+      var msg = m.querySelector('#fm'), b = e.target;
+      var salt = P.state.salt ? Promise.resolve() : P.api('info').then(function (i) { P.state.salt = i.salt; return P.kvSet('salt', i.salt); });
+      if (step === 1) {
+        un = m.querySelector('#fu').value.trim();
+        if (!un) { msg.textContent = 'Type your username.'; return; }
+        P.busy(b, true);
+        salt.then(function () { return P.api('forgotStart', { username: un, info: P.deviceInfo() }); }).then(function (r) {
+          P.busy(b, false); sentTo = r.sentTo; step = 2; paint();
+          if (r.demoCode) P.toast('Demo mode — the emailed code is ' + r.demoCode, '', 9000);
+        }).catch(function (err) { P.busy(b, false); msg.textContent = err.network ? 'You need internet to reset your password.' : err.message; });
+        return;
+      }
+      var c = m.querySelector('#fc').value.trim(), n1 = m.querySelector('#f1').value, n2 = m.querySelector('#f2').value;
+      if (!/^\d{6}$/.test(c)) { msg.textContent = 'Type the 6-digit code from the email.'; return; }
+      if (n1.length < 6) { msg.textContent = 'Use at least 6 characters.'; return; }
+      if (n1 !== n2) { msg.textContent = 'The passwords do not match.'; return; }
+      P.busy(b, true);
+      salt.then(function () { return P.passHash(un, n1); }).then(function (h) { return P.api('forgotFinish', { username: un, code: c, passHash: h, info: P.deviceInfo() }); })
+        .then(function () { m.close(); P.toast('Password changed ✓ Log in with your new password.', 'ok'); var f = P.$('#u'); if (f) f.value = un; var pw = P.$('#pw'); if (pw) { pw.value = ''; pw.focus(); } })
+        .catch(function (err) { P.busy(b, false); msg.textContent = err.message; });
+    };
+  }
 
   /* ---------- teacher login ---------- */
   P.views.teacherLogin = function () {
     P.$('#app').innerHTML = authTop('Teacher Login', 'Monitor progress, check work, run assessments') + '<div class="auth-card">' +
       '<div class="card stack"><div class="field"><label class="f">Username</label><input class="in" id="u" autocomplete="username"></div>' +
       '<div class="field"><label class="f">Password</label><input class="in" id="pw" type="password" autocomplete="current-password"></div>' +
-      '<button class="btn block lg" id="go">Log in</button><p class="small muted center" id="msg"></p></div></div>' + P.credit();
+      '<button class="btn block lg" id="go">Log in</button><p class="small muted center" id="msg"></p><button class="linkbtn center small" id="forgot">Forgot password?</button></div></div>' + P.credit();
     var go = function (e) {
       var u = P.$('#u').value.trim(), pw = P.$('#pw').value, msg = P.$('#msg'), b = P.$('#go');
       if (!u || !pw) { msg.textContent = 'Enter your username and password.'; return; }
@@ -201,6 +276,7 @@
       }).then(function () { P.sync({ silent: true }); P.go('teacher', {}, true); }).catch(function (err) { P.busy(b, false); msg.textContent = err.message; msg.style.color = 'var(--bad)'; });
     };
     P.$('#go').onclick = go; P.$('#pw').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+    P.$('#forgot').onclick = function () { forgotPassword(P.$('#u').value.trim()); };
     P.$('#u').oninput = function () { if (/^https?:\/\//i.test(P.$('#u').value.trim())) { P.$('#msg').textContent = 'That is the Web App URL. Type your own username here (the one you created on the Welcome screen), e.g. joy.'; P.$('#msg').style.color = 'var(--bad)'; } };
     // a brand-new database has no accounts yet: go to the Welcome (setup) screen
     if (P.apiUrl() && !P.isDemo()) P.api('info').then(function (i) {
