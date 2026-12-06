@@ -340,6 +340,14 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - In each test, **Parts counted in the Percentage Score** lets you count only, for example, the 20 comprehension items (as in the PEARL instrument). The sample pre-test and post-test now include 20 comprehension items in five passages and count only those.
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
+
+### v1.6.4 — automatic update banner
+- When you upload new files to GitHub, every phone that opens the app online downloads the new version in the background (it also checks every 30 minutes while the app is open).
+- A pink banner then appears at the top: **New version available — Update / Later**. Tapping **Update** reloads the app into the new version. Saved work, drafts and unsent answers stay on the phone.
+- If a learner is in the middle of a lesson or test, the app asks first, saves the answers so far, then updates.
+- The banner works from v1.6.4 onward. Phones still on an older version need to be closed and reopened once while online (twice if needed) to reach v1.6.4.
+- Allow about 10 minutes after uploading for GitHub Pages to serve the new files.
+
 ## Replicating in other schools
 
 Every school uses **its own copy** of the database:
@@ -382,4 +390,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.6.0 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.6.4 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*

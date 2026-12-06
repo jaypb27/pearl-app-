@@ -369,3 +369,14 @@ body.protect img{-webkit-user-drag:none}
 .sched-tbl td,.sched-tbl th{padding:4px 8px!important;font-size:.8rem}
 @media (max-width:760px){.band-row{grid-template-columns:1fr 1fr;}.sk-bar .lbl{width:130px}}
 .g5{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+
+/* v1.6.4 update banner */
+#update-bar{position:fixed;left:50%;top:10px;transform:translate(-50%,-140%);z-index:96;width:min(560px,calc(100vw - 20px));display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;border-radius:18px;color:#fff;background:linear-gradient(120deg,#2A0A1C,var(--plum) 60%,#7A1A4E);border:1.5px solid rgba(255,255,255,.35);box-shadow:0 16px 36px -10px rgba(20,4,14,.7);transition:transform .25s ease}
+#update-bar.in{transform:translate(-50%,0)}
+#update-bar .ub-ico{width:38px;height:38px;border-radius:12px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;flex:none}
+#update-bar .ub-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:.82rem;line-height:1.3}
+#update-bar .ub-txt b{font-size:.95rem}
+#update-bar .ub-txt span{opacity:.9}
+#update-bar .ub-act{display:flex;flex-direction:column;gap:4px;align-items:stretch;flex:none}
+#update-bar .ub-go{background:#fff;color:var(--brand);box-shadow:none;min-height:36px;padding:7px 14px}
+#update-bar .ub-later{background:none;border:0;color:#fff;opacity:.85;font-weight:600;font-size:.78rem;cursor:pointer;padding:2px}

@@ -1,9 +1,10 @@
 /* PEARL App service worker: keeps the app and all lessons available offline. */
-var CACHE = 'pearl-app-v1.6.3';
+var CACHE = 'pearl-app-v1.6.4';
 var CORE = ['./', 'index.html', 'config.js', 'default-content.js', 'css/app.css', 'js/core.js', 'js/checker.js', 'js/student.js', 'js/teacher.js', 'js/reports.js', 'js/importer.js', 'js/main.js',
   'gas-shim.js', 'demo-server.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/pearl-logo.png'];
+/* cache: 'reload' = download fresh copies, never the browser's older HTTP-cached files */
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(CORE); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(CORE.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) { return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== CACHE + '-fonts'; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));

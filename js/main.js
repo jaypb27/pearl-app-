@@ -291,11 +291,49 @@
     P.saveSession(null).then(function () { P.go('home', {}, true); });
   };
 
+  /* ---------- v1.6.4: "New version available" banner ----------
+     The service worker installs a new version in the background whenever the files on GitHub change.
+     When it takes over, this banner asks the user to tap Update (we never reload by surprise,
+     so a learner in the middle of a recording or test is not interrupted). */
+  function watchUpdates() {
+    var hadController = !!navigator.serviceWorker.controller, shown = false;
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      var check = function () { if (navigator.onLine !== false) reg.update().catch(function () { }); };
+      setInterval(check, 30 * 60000);                                   // every 30 minutes while open
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
+      window.addEventListener('online', check);
+    }).catch(function (e) { console.warn('SW', e); });
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController) { hadController = true; return; }            // very first install: nothing to update
+      if (shown) return; shown = true;
+      P.showUpdateBanner();
+    });
+  }
+  P.showUpdateBanner = function () {
+    if (P.$('#update-bar')) return;
+    var bar = document.createElement('div'); bar.id = 'update-bar'; bar.setAttribute('role', 'status');
+    bar.innerHTML = '<div class="ub-ico">' + P.icon('download', 20) + '</div><div class="ub-txt"><b>New version available</b><span>Tap Update to get the latest PEARL App. Your saved work stays on this phone.</span></div>' +
+      '<div class="ub-act"><button class="btn sm ub-go" data-ub-go>Update</button><button class="ub-later" data-ub-later>Later</button></div>';
+    document.body.appendChild(bar);
+    requestAnimationFrame(function () { bar.classList.add('in'); });
+    bar.querySelector('[data-ub-later]').onclick = function () { bar.classList.remove('in'); setTimeout(function () { bar.remove(); }, 250); };
+    bar.querySelector('[data-ub-go]').onclick = function () {
+      var busy = current && (current.v === 'lesson' || current.v === 'assess');
+      var go = function () {
+        bar.querySelector('[data-ub-go]').textContent = 'Updating…';
+        if (busy) P.go(P.state.session && P.state.session.role === 'student' ? 'student' : 'home', {}, true); // saves the draft first
+        setTimeout(function () { location.reload(); }, 400);
+      };
+      if (!busy) return go();
+      P.confirm('Leave this activity to update the app? Your answers so far are saved, and you can continue after the update.', 'Update now').then(function (ok) { if (ok) go(); });
+    };
+  };
+
   /* ---------- boot ---------- */
   function boot() {
     var q = new URLSearchParams(location.search);
     if (q.get('api')) { localStorage.setItem('pearl_api', q.get('api')); history.replaceState(null, '', location.pathname); }
-    if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.PEARL_DEMO_BUILD) navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW', e); });
+    if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.PEARL_DEMO_BUILD) watchUpdates();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () { });
     P.loadCache().then(function () { return P.restoreDevice(); }).then(function () {
       if (P.isDemo()) return P.Demo.init();
