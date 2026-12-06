@@ -257,6 +257,26 @@
     h += '<h4>Learners in the ' + esc(low.name) + ' level (' + lowL.length + ') — targeted support</h4><p class="small">' + (lowL.length ? P.sortBy(lowL, function (o2) { return o2.L.pct; }).map(function (o2) { var s2 = stu(o2.r.lrn); return esc(P.name(s2)) + ' (' + o2.L.pct + '%, ' + esc(s2.section) + ')'; }).join('; ') : 'None.') + '</p>';
     return h + signatures();
   };
+  R.phones = function (o) {
+    var st = students(o), withP = st.filter(function (s) { return s.device; }), noP = st.filter(function (s) { return !s.device; });
+    var bySec = P.groupBy(st, function (s) { return s.section || '—'; }), secs = Object.keys(bySec).sort();
+    var h = letterhead('Phone Registration Report', subFor(o) + ' · ' + withP.length + ' of ' + st.length + ' learners (' + P.pct(withP.length, st.length) + '%) have a registered phone');
+    h += '<h4>A. Summary per section</h4><table><tr><th class="l">Section</th><th>Learners</th><th>With registered phone</th><th>Without</th><th>% registered</th></tr>' +
+      secs.map(function (sec) { var a = bySec[sec], w = a.filter(function (s) { return s.device; }).length; return '<tr><td class="l">' + esc(sec) + '</td><td>' + a.length + '</td><td>' + w + '</td><td>' + (a.length - w) + '</td><td>' + P.pct(w, a.length) + '%</td></tr>'; }).join('') +
+      '<tr style="font-weight:700"><td class="l">TOTAL</td><td>' + st.length + '</td><td>' + withP.length + '</td><td>' + noP.length + '</td><td>' + P.pct(withP.length, st.length) + '%</td></tr></table>';
+    var list = function (title, arr, withPhone) {
+      if (!arr.length) return '<h4>' + title + '</h4><p class="small">None.</p>';
+      var g = P.groupBy(arr, function (s) { return s.section || '—'; });
+      return '<h4>' + title + ' (' + arr.length + ')</h4>' + Object.keys(g).sort().map(function (sec) {
+        return '<p class="small" style="margin:8px 0 4px"><b>' + esc(sec) + '</b> — ' + g[sec].length + '</p><table><tr><th>#</th><th class="l">Learner</th><th>LRN</th><th>Sex</th><th>Level</th>' + (withPhone ? '<th class="l">Phone</th>' : '<th class="l">Remarks</th>') + '</tr>' +
+          P.sortBy(g[sec], function (s) { return P.name(s); }).map(function (s, i) { return '<tr><td>' + (i + 1) + '</td><td class="l">' + esc(P.name(s)) + '</td><td>' + esc(s.lrn) + '</td><td>' + esc(s.sex || '') + '</td><td>' + esc(s.level) + '</td><td class="l">' + (withPhone ? esc(s.deviceInfo || 'Registered') : '') + '</td></tr>'; }).join('') + '</table>';
+      }).join('');
+    };
+    h += list('B. Learners WITHOUT a registered phone', noP, false);
+    h += list('C. Learners WITH a registered phone', withP, true);
+    h += '<div class="note2">A phone is registered the first time a learner logs in on it. Learners who use a shared classroom phone or read aloud to the teacher stay in list B. Use the Remarks column to note the follow-up (e.g. no phone, borrowed phone, will log in on Monday).</div>';
+    return h + signatures();
+  };
   R.dailySkills = function (o) {
     var st = students(o), ok = {}; st.forEach(function (s) { ok[s.lrn] = s; });
     var daily = (o.daily || []).filter(function (d) { return ok[d.lrn]; }), sup = Number(S().supportPct) || 50;
@@ -295,7 +315,7 @@
       '<div class="sig"><div><div class="n">' + esc(s.coordinator || '') + '</div><div class="t">' + esc(s.coordinatorTitle) + '</div></div><div><div class="n">' + esc(s.principal || '') + '</div><div class="t">' + esc(s.principalTitle) + '</div></div></div></div>';
   };
 
-  var TITLES = { itemAnalysis: 'Item Analysis', skills: 'Reading Skills Profile', intervention: 'Intervention Plan', dailySkills: 'Daily Quiz Skills', progress: 'Progress Chart', audio: 'Audio Recording Tracker', sections: 'Completion Summary', watch: 'WATCH Report', improved: 'Most Improved', points: 'Points Summary', literacy: 'Literacy Assessment Summary', releveling: 'Releveling Report', teachers: 'Teachers\' Checking Progress', certificate: 'Certificate of Recognition', cards: 'Learner Login Cards', testResults: 'Test Results' };
+  var TITLES = { phones: 'Phone Registration Report', itemAnalysis: 'Item Analysis', skills: 'Reading Skills Profile', intervention: 'Intervention Plan', dailySkills: 'Daily Quiz Skills', progress: 'Progress Chart', audio: 'Audio Recording Tracker', sections: 'Completion Summary', watch: 'WATCH Report', improved: 'Most Improved', points: 'Points Summary', literacy: 'Literacy Assessment Summary', releveling: 'Releveling Report', teachers: 'Teachers\' Checking Progress', certificate: 'Certificate of Recognition', cards: 'Learner Login Cards', testResults: 'Test Results' };
   P.Reports = {
     open: function (type, o) {
       o = o || {};
