@@ -121,7 +121,7 @@
     var next = lessons.find(function (L) { var k = P.dayStatus(st, pg, L); return k === 'open'; });
     var draft = next && pg.drafts[next.id];
     var got = earned(x, pg);
-    var tests = P.state.assessments.filter(function (A) { return A.open && ((A.levels || []).indexOf('ALL') >= 0 || (A.levels || []).indexOf(st.level) >= 0); });
+    var tests = P.state.assessments.filter(function (A) { return A.open && P.forLearner(A, st); });
     var tstate = function (A) { return P.testState(A); };
     var weeks = P.groupBy(lessons, function (L) { return L.week || Math.ceil(L.day / 5); });
     var ini = (st.first || '?').charAt(0) + (st.last || '').charAt(0);
@@ -173,8 +173,9 @@
       var r = pg.results[A.id];
       return '<div class="list-row"><div class="list-ic">' + P.icon('clipboard', 20) + '</div><div class="grow"><b>' + esc(A.title) + '</b><div class="small muted">' + (TL[A.type] || 'Assessment') + (A.timeMin ? ' · ' + A.timeMin + ' min' : '') + '</div></div>' +
         (r ? '<span class="chip ok">' + P.icon('tick', 13) + ' Done' + (r.autoTotal ? ' · ' + r.autoScore + '/' + r.autoTotal : '') + '</span>' : retakeLocked(A) ? '<span class="chip gray" title="Finish your pearls first">' + P.icon('lock', 13) + ' After Day ' + need + '</span>' :
-          tstate(A) === 'soon' ? '<span class="chip gray">' + P.icon('lock', 13) + ' Opens ' + esc(P.fmtWhen(new Date(A.opensIso))) + '</span>' : tstate(A) === 'ended' ? '<span class="chip bad">Closed</span>' :
-          '<button class="btn sm" data-test="' + esc(A.id) + '">Take test</button>') + '</div>' + (!r && tstate(A) === 'open' && A.closesIso ? '<div class="tiny muted" style="margin:-6px 0 8px 52px">Closes ' + esc(P.fmtWhen(new Date(A.closesIso))) + '</div>' : '');
+          tstate(A) === 'soon' ? '<span class="chip gray">' + P.icon('lock', 13) + ' Soon</span>' : tstate(A) === 'ended' ? '<span class="chip bad">Closed</span>' :
+          '<button class="btn sm" data-test="' + esc(A.id) + '">Take test</button>') + '</div>' + (!r && tstate(A) === 'soon' ? '<div class="small" style="margin:-6px 0 8px 52px;color:var(--brand)">' + P.icon('clock', 13) + ' Opens <b>' + esc(P.fmtWhen(new Date(A.opensIso))) + '</b>' + (A.closesIso ? ' · closes ' + esc(P.fmtWhen(new Date(A.closesIso)).replace(/^.* at /, '')) : '') + '</div>' : '') +
+          (!r && tstate(A) === 'open' && A.closesIso ? '<div class="tiny muted" style="margin:-6px 0 8px 52px">Closes ' + esc(P.fmtWhen(new Date(A.closesIso))) + '</div>' : '');
     }).join('') : '<div class="empty">No open tests right now.</div>') + '</div></section>';
     /* ME */
     h += '<section data-panel="me"' + (tab === 'me' ? '' : ' class="hide"') + '><div class="panel-title"><h2>My Profile</h2></div>' +

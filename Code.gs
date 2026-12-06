@@ -7,7 +7,7 @@
  * Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone
  */
 
-var APP_VERSION = '1.6.0';
+var APP_VERSION = '1.6.2';
 var CHUNK = 45000; // safe size per cell (Sheets limit is 50,000 chars)
 
 var SHEETS = {
@@ -66,7 +66,7 @@ function handle_(req) {
       saveAssessment: saveAssessment_, deleteAssessment: deleteAssessment_,
       saveUser: saveUser_, deleteUser: deleteUser_, changePassword: changePassword_,
       resetDevices: resetDevices_, security: security_, setShared: setShared_, teacherStats: teacherStats_, closeYear: closeYear_,
-      testAnalysis: testAnalysis_, resetRecovery: resetRecovery_, setMyEmail: setMyEmail_
+      testAnalysis: testAnalysis_, resetRecovery: resetRecovery_, setMyEmail: setMyEmail_, changeLrn: changeLrn_
     };
     if (!t[a]) return { ok: false, error: 'Unknown action: ' + a };
     var admOnly = { saveSettings: 1, saveUser: 1, deleteUser: 1, deleteLessons: 1, closeYear: 1 };
@@ -250,7 +250,11 @@ function released_(st, when) {
 }
 function fullName_(s) { return (s.last + ', ' + s.first + (s.middle ? ' ' + String(s.middle).charAt(0) + '.' : '')).trim(); }
 function checkStudent_(lrn, hash) {
-  var s = studentMap_()[String(lrn)];
+  var m = studentMap_(), s = m[String(lrn)];
+  if (!s) { // an LRN corrected by a teacher: phones that still hold the old LRN + PIN keep working
+    var a = lrnAlias_()[String(lrn)];
+    if (a && m[a.to] && m[a.to].active && (hash === a.pin || hash === m[a.to].pin)) return m[a.to];
+  }
   if (!s || !s.active) throw new Error('Student not found. Please ask your teacher.');
   if (s.pin !== hash) throw new Error('Wrong PIN. Please try again or ask your teacher to reset it.');
   return s;
@@ -999,6 +1003,43 @@ function resetRecovery_(req, user) {
     rows.forEach(function (r) { if (set[String(r[0])] && canSee_(user, r[6])) { r[17] = ''; r[18] = ''; r[11] = now_(); n++; props_().setProperty('PR_' + r[0], '{}'); } });
     writeAll_('Students', rows);
     return { ok: true, count: n, stamp: stamp_('students') };
+  });
+}
+/* ------------------------------------------------------------------ */
+/* v1.6.1 — Correct a learner's LRN. The LRN is the learner's key, so  */
+/* every sheet is updated; the PIN is reset (it is hashed with the LRN) */
+/* ------------------------------------------------------------------ */
+function lrnAlias_() { try { return JSON.parse(props_().getProperty('LRN_ALIAS') || '{}'); } catch (e) { return {}; } }
+function changeLrn_(req, user) {
+  var from = String(req.from || '').replace(/\D/g, ''), to = String(req.to || '').replace(/\D/g, '');
+  if (!from || !to) return { ok: false, error: 'Type the new LRN.' };
+  if (from === to) return { ok: false, error: 'The new LRN is the same as the old one.' };
+  if (to.length < 6 || to.length > 14) return { ok: false, error: 'An LRN has 12 digits. Please check the new LRN.' };
+  return withLock_(function () {
+    var rows = rows_('Students').filter(function (r) { return r[0] !== ''; });
+    if (rows.some(function (r) { return String(r[0]) === to; })) return { ok: false, error: 'LRN ' + to + ' already belongs to another learner.' };
+    var row = rows.filter(function (r) { return String(r[0]) === from; })[0];
+    if (!row) return { ok: false, error: 'Learner not found.' };
+    if (!canSee_(user, row[6])) return { ok: false, error: 'This learner is not in your sections.' };
+    var oldPin = row[8], pin = req.newPin && /^\d{4,8}$/.test(String(req.newPin)) ? String(req.newPin) : defaultPin_(to);
+    row[0] = to; row[8] = pinHash_(to, pin); row[17] = ''; row[18] = ''; row[11] = now_(); // PIN recovery answers are tied to the LRN: set up again
+    writeAll_('Students', rows);
+    // move every record of this learner to the new LRN (column B of these sheets)
+    var moved = 0;
+    ['Daily', 'Results', 'LevelHistory', 'Logins'].forEach(function (name) {
+      var sh = sheet_(name), n = sh.getLastRow(); if (n < 2) return;
+      var rg = sh.getRange(2, 2, n - 1, 1), v = rg.getValues(), ch = false;
+      v.forEach(function (x) { if (String(x[0]) === from) { x[0] = to; ch = true; moved++; } });
+      if (ch) rg.setValues(v);
+    });
+    // phones that still have the old LRN (offline work in the outbox) are accepted and filed under the new LRN
+    var al = lrnAlias_();
+    Object.keys(al).forEach(function (k) { if (al[k].to === from) al[k].to = to; });
+    al[from] = { to: to, pin: oldPin, at: now_() };
+    props_().setProperty('LRN_ALIAS', JSON.stringify(al));
+    props_().setProperty('PR_' + to, '{}');
+    logRow_(to, fullName_({ last: row[1], first: row[2], middle: row[3] }), '', 'lrn-changed', 'LRN corrected from ' + from + ' to ' + to + ' by ' + user.name, '', true);
+    return { ok: true, lrn: to, pin: req.newPin ? '' : pin, moved: moved, stamp: stamp_('students') };
   });
 }
 function setMyEmail_(req, user) {

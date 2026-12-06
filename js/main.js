@@ -57,6 +57,7 @@
     var s = P.state.session;
     if (!s) return false;
     if (s.role === 'student' && P.state.students.some(function (x) { return x.lrn === s.lrn; })) { P.go('student', {}, true); return true; }
+    if (s.role === 'student') { P.saveSession(null); setTimeout(function () { P.toast('Please log in again. If your teacher corrected your LRN, use the new LRN; your PIN is its last 4 digits.', '', 9000); }, 400); return false; }
     if (s.role === 'teacher') { P.go('teacher', {}, true); return true; }
     return false;
   }
@@ -99,7 +100,7 @@
     P.$('#app').innerHTML = '<div class="auth-top"><img src="icons/pearl-logo.png" alt=""><h2>Welcome! Let\'s set up your school</h2><p class="small">This is a new, empty PEARL database. Create the Program Coordinator (admin) account. You can change everything later in Settings.</p></div>' +
       '<div class="auth-card" style="max-width:560px"><div class="card stack"><h3>School</h3>' +
       fld('schoolName', 'School name', d.schoolName) + fld('schoolId', 'School ID', '') + fld('schoolAddress', 'School address', d.schoolAddress) +
-      '<div class="grid g2">' + fld('region', 'Region', d.region) + fld('division', 'Schools Division', d.division) + '</div>' + fld('schoolYear', 'School Year', d.schoolYear) + '</div>' +
+      '<div class="grid g2">' + fld('region', 'Region', d.region) + fld('division', 'Schools Division', d.division) + '</div>' + fld('schoolYear', 'School Year', d.schoolYear) + '<div class="field"><label class="f">Grade levels offered</label><div class="row" style="gap:6px">' + P.GRADE_ALL.map(function (g) { return '<label class="check small"><input type="checkbox" data-gr="' + g + '" ' + (['11', '12'].indexOf(g) >= 0 ? 'checked' : '') + '> ' + g + '</label>'; }).join('') + '</div></div></div>' +
       '<div class="card stack" style="margin-top:12px"><h3>Coordinator account</h3>' + fld('name', 'Full name', '') + fld('username', 'Username', '') +
       '<div class="field"><label class="f">Password (at least 6 characters)</label><input class="in" type="password" id="pw"></div>' +
       '<label class="check"><input type="checkbox" id="seed" checked> Load the 120 PEARL lessons (Beginner, Intermediate, Advanced · Weeks 1–8) and sample tests</label>' +
@@ -109,7 +110,8 @@
       var v = function (id) { return P.$('#' + id).value.trim(); }, b = e.currentTarget, msg = P.$('#msg');
       if (!v('username') || P.$('#pw').value.length < 6) { msg.textContent = 'Please enter a username and a password of at least 6 characters.'; return; }
       P.busy(b, true, 'Setting up');
-      var settings = { schoolName: v('schoolName'), schoolId: v('schoolId'), schoolAddress: v('schoolAddress'), region: v('region'), division: v('division'), schoolYear: v('schoolYear'), coordinator: v('name') };
+      var settings = { schoolName: v('schoolName'), schoolId: v('schoolId'), schoolAddress: v('schoolAddress'), region: v('region'), division: v('division'), schoolYear: v('schoolYear'), coordinator: v('name'), grades: P.$$('[data-gr]').filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.gr; }) };
+      if (!settings.grades.length) settings.grades = ['11', '12'];
       P.passHash(v('username'), P.$('#pw').value).then(function (h) {
         return P.api('setup', { admin: { username: v('username'), name: v('name') || v('username'), passHash: h }, settings: settings });
       }).then(function (res) {

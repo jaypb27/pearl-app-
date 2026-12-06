@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.6.0';
+  P.VERSION = '1.6.2';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -24,7 +24,7 @@
     programStart: '',
     deviceLock: true, onePerPhone: true, sharedDevices: [], protect: true, pauseOnLeave: true, maxLeavesTest: 3,
     schedule: { mode: 'manual', start: '', time: '07:30', days: [1, 2, 3, 4, 5], skip: [], tz: '' }, maxPerDay: 0,
-    interp: null, skillMap: ['vocab', 'literal', 'inferential', 'kc', 'kc'], masteryPct: 75, supportPct: 50
+    grades: ['11', '12'], interp: null, skillMap: ['vocab', 'literal', 'inferential', 'kc', 'kc'], masteryPct: 75, supportPct: 50
   };
   /* PEARL Implementation Manual — Scoring and Interpretation (Percentage Score = correct ÷ items × 100) */
   P.PEARL_INTERP = { mode: 'pearl', bands: [
@@ -36,6 +36,20 @@
     ['vocab', 'Vocabulary', '#7C3AED'], ['literal', 'Literal Comprehension', '#0E9F8E'], ['inferential', 'Inferential Comprehension', '#2F6FE0'],
     ['kc', 'Knowledge Construction', '#E0662A'], ['rc', 'Reading Comprehension (general)', '#C2185B']
   ];
+  /* v1.6.2: grade levels (Kinder to Grade 12) — a school sets which ones it offers */
+  P.GRADE_ALL = ['K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+  P.gradeOf = function (g) { var s = String(g == null ? '' : g).trim(); if (/^k/i.test(s)) return 'K'; var m = /(\d{1,2})/.exec(s); return m ? String(Number(m[1])) : ''; };
+  P.gradeName = function (g) { return g === 'K' ? 'Kindergarten' : 'Grade ' + g; };
+  P.gradesOffered = function () { var g = (P.state.settings.grades || P.DEFAULT_SETTINGS.grades || []).map(P.gradeOf).filter(Boolean); return P.GRADE_ALL.filter(function (x) { return g.indexOf(x) >= 0; }); };
+  P.forLearner = function (A, st) { // is this test meant for this learner (level and grade)?
+    var lv = A.levels || ['ALL'], gr = A.grades || ['ALL'];
+    return (lv.indexOf('ALL') >= 0 || lv.indexOf(st.level) >= 0) && (gr.indexOf('ALL') >= 0 || gr.indexOf(P.gradeOf(st.grade)) >= 0);
+  };
+  P.audienceText = function (A) {
+    var gr = (A.grades || ['ALL']).indexOf('ALL') >= 0 ? 'All grades' : (A.grades || []).map(function (g) { return g === 'K' ? 'Kinder' : 'Grade ' + g; }).join(', ');
+    var lv = (A.levels || ['ALL']).indexOf('ALL') >= 0 ? 'all levels' : (A.levels || []).join(', ');
+    return gr + ' · ' + lv;
+  };
   P.skillName = function (k) { var x = P.SKILLS.find(function (s) { return s[0] === k; }); return x ? x[1] : 'Other'; };
   P.skillColor = function (k) { var x = P.SKILLS.find(function (s) { return s[0] === k; }); return x ? x[2] : '#8A7F88'; };
 

@@ -280,7 +280,7 @@
   function blank(title) {
     var t = String(title || '').trim(), lt = t.toLowerCase();
     var type = /post/.test(lt) ? 'post' : /pre/.test(lt) ? 'pre' : /relevel/.test(lt) ? 'releveling' : /long quiz|monthly|quiz/.test(lt) ? 'monthly' : /exam|periodical|summative|term/.test(lt) ? 'exam' : 'pre';
-    return { id: '', title: t, type: type, levels: ['ALL'], open: false, passPct: P.state.settings.passPct || 75, timeMin: 0, instructions: '', sections: [] };
+    return { id: '', title: t, type: type, levels: ['ALL'], grades: ['ALL'], open: false, passPct: P.state.settings.passPct || 75, timeMin: 0, instructions: '', sections: [] };
   }
   function finish(A, warn) {
     A.sections = A.sections.filter(function (s) { return s.items.length || s.passage; });

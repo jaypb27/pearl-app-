@@ -551,18 +551,40 @@
   function editStudent(s) {
     var isNew = !s; s = s || { level: 'Beginner', section: T.f.section || '' };
     var f = function (k, l, extra) { return '<div class="field"><label class="f">' + l + '</label><input class="in" id="e_' + k + '" value="' + esc(s[k] || '') + '" ' + (extra || '') + '></div>'; };
-    var m = P.modal(isNew ? 'Add learner' : 'Edit learner', f('lrn', 'LRN', isNew ? 'inputmode="numeric"' : 'disabled') + '<div class="grid g3">' + f('last', 'Last name') + f('first', 'First name') + f('middle', 'Middle name') + '</div><div class="grid g3"><div class="field"><label class="f">Sex</label><select class="in" id="e_sex"><option ' + (s.sex === 'M' ? 'selected' : '') + '>M</option><option ' + (s.sex === 'F' ? 'selected' : '') + '>F</option></select></div>' + f('grade', 'Grade') + f('section', 'Section', 'list="secs"') + '</div><datalist id="secs">' + P.sections().map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</datalist>' +
+    var m = P.modal(isNew ? 'Add learner' : 'Edit learner', f('lrn', 'LRN', 'inputmode="numeric" maxlength="14"') + (isNew ? '' : '<p class="tiny muted" id="e_lrnnote" style="margin:-6px 0 10px">Correct a mistyped LRN here. All of the learner\'s work moves to the new LRN.</p>') + '<div class="grid g3">' + f('last', 'Last name') + f('first', 'First name') + f('middle', 'Middle name') + '</div><div class="grid g3"><div class="field"><label class="f">Sex</label><select class="in" id="e_sex"><option ' + (s.sex === 'M' ? 'selected' : '') + '>M</option><option ' + (s.sex === 'F' ? 'selected' : '') + '>F</option></select></div>' + (function () { var cur = P.gradeOf(s.grade), opts = P.gradesOffered().slice(); if (cur && opts.indexOf(cur) < 0) opts.push(cur); if (!cur && opts.length) cur = opts[0]; return '<div class="field"><label class="f">Grade</label><select class="in" id="e_grade">' + opts.map(function (g) { return '<option value="' + g + '" ' + (g === cur ? 'selected' : '') + '>' + esc(P.gradeName(g)) + '</option>'; }).join('') + '</select></div>'; })() + f('section', 'Section', 'list="secs"') + '</div><datalist id="secs">' + P.sections().map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</datalist>' +
       '<div class="field"><label class="f">Birthday (used to verify “Forgot my PIN”)</label><input class="in" type="date" id="e_birth" value="' + esc(s.birth || '') + '"></div>' +
       '<div class="field"><label class="f">Reading level</label><select class="in" id="e_level">' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (s.level === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></div>' +
       (isNew ? '' : '<label class="check"><input type="checkbox" id="e_active" ' + (s.active !== false ? 'checked' : '') + '> Active in the program</label>'), { foot: '<button class="btn" id="sv">Save</button>' });
     m.querySelector('#sv').onclick = function (e) {
       var v = function (k) { var el = m.querySelector('#e_' + k); return el ? el.value.trim() : ''; };
-      var o = { lrn: isNew ? v('lrn').replace(/\D/g, '') : s.lrn, last: v('last').toUpperCase(), first: v('first').toUpperCase(), middle: v('middle').toUpperCase(), sex: v('sex'), grade: v('grade'), section: v('section'), level: v('level'), birth: v('birth') };
+      var newLrn = v('lrn').replace(/\D/g, ''), lrnChanged = !isNew && newLrn !== s.lrn;
+      var o = { lrn: isNew ? newLrn : s.lrn, last: v('last').toUpperCase(), first: v('first').toUpperCase(), middle: v('middle').toUpperCase(), sex: v('sex'), grade: v('grade'), section: v('section'), level: v('level'), birth: v('birth') };
       if (!isNew) o.active = m.querySelector('#e_active').checked;
       if (!o.lrn || !o.last || !o.first) return P.toast('LRN, last name and first name are required.');
       if (isNew && P.state.students.some(function (x) { return x.lrn === o.lrn; })) return P.toast('That LRN already exists.');
-      P.busy(e.target, true);
-      P.api('saveStudents', { students: [o] }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('Saved ✓', 'ok'); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
+      var save = function () {
+        P.busy(e.target, true);
+        P.api('saveStudents', { students: [o] }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('Saved ✓', 'ok'); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
+      };
+      if (!lrnChanged) return save();
+      if (!newLrn) return P.toast('Type the LRN.');
+      if (newLrn.length < 6) return P.toast('An LRN has 12 digits. Please check it.');
+      var dup = P.state.students.find(function (x) { return x.lrn === newLrn; });
+      if (dup) return P.toast('LRN ' + newLrn + ' already belongs to ' + P.name(dup) + '.', 'bad');
+      if (!navigator.onLine && !P.isDemo()) return P.toast('Changing an LRN needs internet.');
+      P.confirm('<b>Change the LRN of ' + esc(P.name(s)) + '?</b><br>' + esc(s.lrn) + ' → <b>' + esc(newLrn) + '</b>' + (newLrn.length !== 12 ? ' <span style="color:var(--bad)">(not 12 digits)</span>' : '') +
+        '<ul class="small" style="margin:8px 0 0;padding-left:18px"><li>All daily work, test results, level history and log-ins move to the new LRN.</li><li>The PIN becomes the <b>last 4 digits of the new LRN (' + esc(newLrn.slice(-4)) + ')</b>.</li><li>The learner logs in with the new LRN, and sets up PIN recovery again.</li><li>Work still waiting on the learner\'s phone is accepted and filed under the new LRN.</li></ul>', 'Change LRN').then(function (ok) {
+        if (!ok) return;
+        P.busy(e.target, true);
+        P.api('changeLrn', { from: s.lrn, to: newLrn }).then(function (r) {
+          o.lrn = r.lrn;
+          return P.api('saveStudents', { students: [o] }).then(function () { return P.pull(); }).then(function () {
+            T.dash = null; m.close();
+            P.toast('LRN changed ✓ New PIN: ' + (r.pin || newLrn.slice(-4)) + (r.moved ? ' · ' + r.moved + ' records moved' : ''), 'ok', 9000);
+            body();
+          });
+        }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
+      });
     };
   }
   function importDialog() {
@@ -591,7 +613,7 @@
     h += list.length ? '<div class="grid g2">' + list.map(function (A) {
       var n = (cnt[A.id] || []).length, items = P.assessmentItems(A);
       return '<div class="card"><div class="row between"><span class="chip gray">' + esc(TYPE_LBL[A.type] || A.type) + '</span><label class="check small"><input type="checkbox" data-open="' + esc(A.id) + '" ' + (A.open ? 'checked' : '') + '> Open to learners</label></div><h3 style="margin:8px 0 4px">' + esc(A.title) + '</h3>' +
-        '<div class="small muted">' + items.length + ' items · ' + P.sum(items.map(function (i) { return Number(i.pts) || 1; })) + ' pts · For: ' + esc((A.levels || ['ALL']).join(', ')) + (A.type === 'releveling' ? ' · ' + esc(A.fromLevel) + ' → ' + esc(A.toLevel) + ' at ' + (A.passPct || 75) + '%' : '') + '</div>' + windowLine(A) +
+        '<div class="small muted">' + items.length + ' items · ' + P.sum(items.map(function (i) { return Number(i.pts) || 1; })) + ' pts · For: ' + esc(P.audienceText(A)) + (A.type === 'releveling' ? ' · ' + esc(A.fromLevel) + ' → ' + esc(A.toLevel) + ' at ' + (A.passPct || 75) + '%' : '') + '</div>' + windowLine(A) +
         '<div class="row" style="margin-top:10px"><button class="btn sm" data-res="' + esc(A.id) + '">Results (' + n + ')</button><button class="btn soft sm" data-ed="' + esc(A.id) + '">Edit</button><button class="btn soft sm" data-dup="' + esc(A.id) + '">Duplicate</button><button class="btn ghost sm" data-del="' + esc(A.id) + '">Delete</button></div></div>';
     }).join('') + '</div>' : '<div class="empty"><div class="e">📝</div>No tests yet.</div>';
     root.innerHTML = h;
@@ -619,7 +641,8 @@
     var m = P.modal(A.id ? 'Edit test' : 'New test', '', { wide: true, sticky: true, foot: '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="bsave">Save test</button>' });
     var paint = function () {
       var h = '<div class="grid g2"><div class="field"><label class="f">Title</label><input class="in" data-k="title" value="' + esc(A.title) + '"></div><div class="field"><label class="f">Type</label><select class="in" data-k="type">' + Object.keys(TYPE_LBL).map(function (k) { return '<option value="' + k + '" ' + (A.type === k ? 'selected' : '') + '>' + TYPE_LBL[k] + '</option>'; }).join('') + '</select></div></div>' +
-        '<div class="field"><label class="f">Who takes this test?</label><div class="row">' + ['ALL'].concat(P.LEVELS).map(function (l) { return '<label class="check small"><input type="checkbox" data-lvl="' + l + '" ' + ((A.levels || []).indexOf(l) >= 0 ? 'checked' : '') + '> ' + (l === 'ALL' ? 'All learners' : esc(l)) + '</label>'; }).join('') + '</div></div>' +
+        '<div class="field"><label class="f">Grade level</label><div class="row">' + ['ALL'].concat(P.gradesOffered()).map(function (g) { return '<label class="check small"><input type="checkbox" data-gl="' + g + '" ' + ((A.grades || ['ALL']).indexOf(g) >= 0 ? 'checked' : '') + '> ' + (g === 'ALL' ? 'All grade levels' : esc(P.gradeName(g))) + '</label>'; }).join('') + '</div></div>' +
+        '<div class="field"><label class="f">Reading level</label><div class="row">' + ['ALL'].concat(P.LEVELS).map(function (l) { return '<label class="check small"><input type="checkbox" data-lvl="' + l + '" ' + ((A.levels || []).indexOf(l) >= 0 ? 'checked' : '') + '> ' + (l === 'ALL' ? 'All levels' : esc(l)) + '</label>'; }).join('') + '</div><p class="tiny muted" style="margin:4px 0 0">Learners see this test only if both their grade and their reading level are ticked.</p></div>' +
         '<div class="grid g3"><div class="field"><label class="f">Passing %</label><input class="in" type="number" data-k="passPct" data-num value="' + esc(A.passPct || 75) + '"></div><div class="field"><label class="f">Time limit (minutes, 0 = none)</label><input class="in" type="number" data-k="timeMin" data-num value="' + esc(A.timeMin || 0) + '"></div>' +
         (A.type === 'releveling' ? '<div class="field"><label class="f">Promote from → to</label><div class="row" style="flex-wrap:nowrap"><select class="in" data-k="fromLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.fromLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select><select class="in" data-k="toLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.toLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div></div>' : '') + '</div>' +
         '<div class="grid g2"><div class="field"><label class="f">Opens on (date & time, optional)</label><input class="in" type="datetime-local" data-win="opens" value="' + esc(isoToLocal(A.opensIso)) + '"></div><div class="field"><label class="f">Closes on (date & time, optional)</label><input class="in" type="datetime-local" data-win="closes" value="' + esc(isoToLocal(A.closesIso)) + '"></div></div>' +
@@ -653,6 +676,11 @@
       P.$$('[data-ssec]', m).forEach(function (c) { c.onchange = function () { A.scoreSecs = P.$$('[data-ssec]', m).filter(function (x) { return x.checked; }).map(function (x) { return Number(x.dataset.ssec); }); paint(); }; });
       P.$$('[data-secskill]', m).forEach(function (el) { el.onchange = function () { A.sections[el.dataset.secskill].skill = el.value; }; });
       P.$$('[data-itskill]', m).forEach(function (el) { el.onchange = function () { var x = el.dataset.itskill.split(','); A.sections[x[0]].items[x[1]].skill = el.value; }; });
+      P.$$('[data-gl]', m).forEach(function (c) { c.onchange = function () {
+        if (c.dataset.gl === 'ALL' && c.checked) P.$$('[data-gl]', m).forEach(function (x) { if (x !== c) x.checked = false; });
+        else if (c.checked) { var all = P.$('[data-gl="ALL"]', m); if (all) all.checked = false; }
+        A.grades = P.$$('[data-gl]', m).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.gl; });
+      }; });
       P.$$('[data-lvl]', m).forEach(function (c) { c.onchange = function () { A.levels = P.$$('[data-lvl]', m).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.lvl; }); }; });
       P.$$('[data-addit]', m).forEach(function (b) { b.onclick = function () { A.sections[b.dataset.addit].items.push({ id: 'q' + P.uid(), type: 'mcq', q: '', opts: ['', '', '', ''], ans: 'A', pts: 1 }); paint(); }; });
       P.$$('[data-delit]', m).forEach(function (b) { b.onclick = function () { var x = b.dataset.delit.split(','); A.sections[x[0]].items.splice(x[1], 1); paint(); }; });
@@ -665,6 +693,7 @@
     m.querySelector('#bsave').onclick = function (e) {
       if (!A.title.trim()) return P.toast('Please enter a title.');
       if (!A.levels || !A.levels.length) A.levels = ['ALL'];
+      if (!A.grades || !A.grades.length) A.grades = ['ALL'];
       var n = 0; A.sections.forEach(function (s) { s.items.forEach(function (it) { if (!it.id) it.id = 'q' + P.uid(); n++; }); });
       if (!n) return P.toast('Add at least one item.');
       if (A.opensIso && A.closesIso && A.closesIso <= A.opensIso) return P.toast('The closing time must be after the opening time.');
@@ -693,7 +722,7 @@
     var rows = (T.dash.results || []).filter(function (r) { return r.assessmentId === A.id && sm[r.lrn] && (!T.f.section || sm[r.lrn].section === T.f.section); });
     var pass = Number(A.passPct) || 75;
     var data = P.sortBy(rows.map(function (r) { var s = sm[r.lrn], rp = P.resultPct(r, A), d = det[r.id]; if (d && A.scoreSecs && A.scoreSecs.length) { rp = Object.assign({}, rp, { score: d.score, total: d.total, pct: d.pct, scorePending: d.pending > 0 }); } else rp.scorePending = rp.pendingManual; return { r: r, s: s, rp: rp, ip: P.interp(rp.pct), passed: rp.pct >= pass }; }), function (o) { return (o.s.section || '') + P.name(o.s); });
-    var vis = visibleStudents().filter(function (s) { return s.active !== false && ((A.levels || []).indexOf('ALL') >= 0 || (A.levels || []).indexOf(s.level) >= 0); });
+    var vis = visibleStudents().filter(function (s) { return s.active !== false && P.forLearner(A, s); });
     var notYet = vis.filter(function (s) { return !rows.some(function (r) { return r.lrn === s.lrn; }); });
     var h = '<div class="row" style="margin-bottom:10px"><span class="chip gray">' + esc(TYPE_LBL[A.type]) + '</span><span class="small">' + data.length + ' submitted · ' + notYet.length + ' not yet · passing ' + pass + '%</span><span class="grow"></span>' +
       (A.type === 'releveling' ? '<button class="btn ok sm" id="promote">⬆ Apply results: promote passers, restart others from Day 1</button>' : '') +
@@ -877,6 +906,7 @@
     var h = '';
     if (!isAdmin()) h += '<div class="note" style="margin-bottom:12px">Only the Program Coordinator (admin) can change school settings.</div>';
     h += '<div class="grid g2"><div class="card"><h3>🏫 School</h3>' + f('schoolName', 'School name') + '<div class="grid g2">' + f('schoolId', 'School ID') + f('schoolYear', 'School Year') + '</div>' + f('schoolAddress', 'Address') + '<div class="grid g2">' + f('region', 'Region') + f('division', 'Schools Division') + '</div>' +
+      '<div class="field"><label class="f">Grade levels offered in this school</label><div class="row" style="gap:6px">' + P.GRADE_ALL.map(function (g) { return '<label class="check small"><input type="checkbox" data-gr="' + g + '" ' + (P.gradesOffered().indexOf(g) >= 0 ? 'checked' : '') + ' ' + (isAdmin() ? '' : 'disabled') + '> ' + (g === 'K' ? 'K' : g) + '</label>'; }).join('') + '</div><p class="tiny muted" style="margin:4px 0 0">Used for tests (who takes them) and the learner list. Example: a senior high school ticks 11 and 12.</p></div>' +
       '<div class="grid g3">' + logoField('depedSeal', 'DepEd seal (left)') + logoField('schoolLogo', 'School logo (right)') + logoField('programLogo', 'Program logo') + '</div></div>' +
       '<div class="card"><h3>🐚 Program</h3>' + f('appName', 'App name') + f('programFull', 'Program full name') + f('tagline', 'Tagline') + '<div class="grid g2">' + f('watchName', 'Early-submission award name') + f('watchFull', 'What it stands for') + '</div>' +
       '<label class="f">Level names (shown with the level)</label><div class="grid g3">' + P.LEVELS.map(function (l) { return '<input class="in" data-alias="' + l + '" value="' + esc((s.levelAlias || {})[l] || '') + '" placeholder="' + l + '" ' + (isAdmin() ? '' : 'disabled') + '>'; }).join('') + '</div>' +
@@ -909,6 +939,8 @@
     if (sv) sv.onclick = function (e) {
       var o = {};
       P.$$('[data-s]', root).forEach(function (el) { o[el.dataset.s] = el.hasAttribute('data-num') ? Number(el.value) : el.value; });
+      o.grades = P.$$('[data-gr]', root).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.gr; });
+      if (!o.grades.length) { P.toast('Tick at least one grade level offered.', 'bad'); return; }
       o.levelAlias = {}; P.$$('[data-alias]', root).forEach(function (el) { o.levelAlias[el.dataset.alias] = el.value.trim(); });
       o.minWords = {}; P.$$('[data-mw]', root).forEach(function (el) { o.minWords[el.dataset.mw] = Number(el.value) || 1; });
       o.points = {}; P.$$('[data-pt]', root).forEach(function (el) { o.points[el.dataset.pt] = Number(el.value) || 0; });
