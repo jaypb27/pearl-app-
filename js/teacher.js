@@ -644,7 +644,7 @@
   function tTests(root) {
     var res = T.dash.results || [], cnt = P.groupBy(res, function (r) { return r.assessmentId; });
     var list = P.state.assessments;
-    var h = '<div class="row between" style="margin-bottom:12px"><div><p class="small muted" style="margin:0">Pre-test, post-test, releveling exams, monthly long quizzes and more. Learners see a test only when it is <b>Open</b> — and, if you set them, only between its opening and closing times.</p></div><div class="row"><button class="btn soft" data-imp>⇪ Import test from a file</button><button class="btn" data-new>＋ New test</button></div></div>';
+    var h = '<div class="row between" style="margin-bottom:12px"><div><p class="small muted" style="margin:0">Pre-test, post-test, releveling exams, monthly long quizzes and more. Learners see a test only when it is <b>Open</b> — and, if you set them, only between its opening and closing times.</p></div><div class="row"><button class="btn soft" data-sched>🗓 Schedule exam day</button><button class="btn soft" data-imp>⇪ Import test from a file</button><button class="btn" data-new>＋ New test</button></div></div>';
     h += list.length ? '<div class="grid g2">' + list.map(function (A) {
       var n = (cnt[A.id] || []).length, items = P.assessmentItems(A);
       return '<div class="card"><div class="row between"><span class="chip gray">' + esc(TYPE_LBL[A.type] || A.type) + '</span><label class="check small"><input type="checkbox" data-open="' + esc(A.id) + '" ' + (A.open ? 'checked' : '') + '> Open to learners</label></div><h3 style="margin:8px 0 4px">' + esc(A.title) + '</h3>' +
@@ -654,6 +654,7 @@
     root.innerHTML = h;
     var find = function (id) { return P.state.assessments.find(function (a) { return a.id === id; }); };
     P.$('[data-imp]', root).onclick = function () { P.Import.dialog(function (A) { builder(A); }); };
+    P.$('[data-sched]', root).onclick = function () { scheduleDay(); };
     P.$('[data-new]', root).onclick = function () { builder({ id: '', title: '', type: 'pre', levels: ['ALL'], open: false, passPct: S().passPct || 75, timeMin: 0, instructions: '', sections: [{ title: 'Part I', passage: '', items: [] }] }); };
     P.$$('[data-ed]', root).forEach(function (b) { b.onclick = function () { builder(JSON.parse(JSON.stringify(find(b.dataset.ed)))); }; });
     P.$$('[data-dup]', root).forEach(function (b) { b.onclick = function () { var c = JSON.parse(JSON.stringify(find(b.dataset.dup))); c.id = ''; c.title += ' (copy)'; c.open = false; if (c.type === 'pre') c.type = 'post', c.title = c.title.replace(/Pre-Test/i, 'Post-Test'); builder(c); }; });
@@ -669,6 +670,82 @@
     return ' <span class="chip ' + L[0] + '" title="' + esc(L[2]) + '">' + esc(L[1]) + (n ? ' ×' + esc(n) : '') + '</span>';
   }
   function isoToLocal(iso) { if (!iso) return ''; var d = new Date(iso); if (isNaN(d)) return ''; return P.ymd(d) + 'T' + P.hm(d); }
+  /* v1.6.6: copy the date & time of another test */
+  function hasSched(B) { return !!(B.opensIso || B.closesIso || P.secWinCount(B)); }
+  function schedShort(B) {
+    if (!hasSched(B)) return 'no date & time';
+    var t = B.opensIso ? P.fmtDate(B.opensIso, true) : 'anytime';
+    if (B.closesIso) t += ' – ' + new Date(B.closesIso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+    var n = P.secWinCount(B); return t + (n ? ' · ' + n + ' section time' + (n > 1 ? 's' : '') : '');
+  }
+  function copyFromSelect(A) {
+    var others = P.state.assessments.filter(function (B) { return B.id !== A.id && hasSched(B); });
+    if (!others.length) return '';
+    return '<div class="field copysched"><label class="f">📋 Same exam day as another test? Copy its date & time</label><select class="in" data-copysched><option value="">— Choose a test to copy from —</option>' +
+      others.map(function (B) { return '<option value="' + esc(B.id) + '">' + esc(B.title) + ' · ' + esc(schedShort(B)) + '</option>'; }).join('') + '</select></div>';
+  }
+
+  /* v1.6.6: Schedule exam day — one date & time applied to many tests at once */
+  function scheduleDay() {
+    var tests = P.state.assessments.slice(), secs = P.sections();
+    var tm = new Date(P.now()); tm.setDate(tm.getDate() + 1);
+    var st = { date: P.ymd(tm), open: '07:30', close: '09:00', perSec: false, sec: {}, turnOn: true, pick: {} };
+    var m = P.modal('🗓 Schedule exam day', '', { wide: true, sticky: true, foot: '<button class="btn ghost" data-clear>Remove times</button><span class="grow"></span><button class="btn ghost" data-x>Cancel</button><button class="btn" data-apply>Apply</button>' });
+    var mb = P.$('.mb', m);
+    function nPick() { return Object.keys(st.pick).filter(function (k) { return st.pick[k]; }).length; }
+    function paint() {
+      var groups = {}; tests.forEach(function (A) { (groups[A.type] = groups[A.type] || []).push(A); });
+      mb.innerHTML = '<p class="small muted" style="margin-top:0">Set the exam day <b>once</b>, tick the tests (all levels), and tap <b>Apply</b>. Each learner still gets only the test for their own level and grade.</p>' +
+        '<div class="sd-box"><div class="grid g3"><div class="field"><label class="f">Exam date</label><input class="in" type="date" data-sd="date" value="' + esc(st.date) + '"></div>' +
+        '<div class="field"><label class="f">Opens at</label><input class="in" type="time" data-sd="open" value="' + esc(st.open) + '"></div>' +
+        '<div class="field"><label class="f">Closes at</label><input class="in" type="time" data-sd="close" value="' + esc(st.close) + '"></div></div>' +
+        '<label class="check small"><input type="checkbox" data-sd-per ' + (st.perSec ? 'checked' : '') + '> <b>Different time per class section</b> <span class="tiny muted">(same date; type only the times)</span></label>' +
+        (st.perSec ? '<div class="sd-secs">' + secs.map(function (sec) { var w = st.sec[sec] || {};
+          return '<div class="sd-row"><b>' + esc(sec) + '</b><label class="sw-f"><span>Opens</span><input class="in" type="time" data-ss="' + esc(sec) + '|open" value="' + esc(w.open || '') + '"></label><label class="sw-f"><span>Closes</span><input class="in" type="time" data-ss="' + esc(sec) + '|close" value="' + esc(w.close || '') + '"></label></div>'; }).join('') +
+          '<p class="tiny muted" style="margin:4px 0 0">A section left blank uses the main time above.</p></div>' : '') + '</div>' +
+        '<div class="row between" style="margin:14px 0 6px"><b>Which tests? <span class="muted small">(' + nPick() + ' ticked)</span></b><div class="row" style="gap:6px">' +
+          '<button class="btn ghost xs" data-pk="all">Select all</button>' + Object.keys(groups).map(function (t) { return '<button class="btn ghost xs" data-pk="' + esc(t) + '">All ' + esc(TYPE_LBL[t] || t) + 's</button>'; }).join('') + '<button class="btn ghost xs" data-pk="none">Clear</button></div></div>' +
+        '<div class="sd-tests">' + tests.map(function (A) {
+          return '<label class="sd-t ' + (st.pick[A.id] ? 'on' : '') + '"><input type="checkbox" data-pt="' + esc(A.id) + '" ' + (st.pick[A.id] ? 'checked' : '') + '><span class="grow"><b>' + esc(A.title) + '</b><span class="tiny muted">' + esc(TYPE_LBL[A.type] || A.type) + ' · For: ' + esc(P.audienceText(A)) + '</span></span><span class="tiny muted sd-now">Now: ' + esc(schedShort(A)) + '</span></label>'; }).join('') + '</div>' +
+        '<label class="check small" style="margin-top:12px"><input type="checkbox" data-sd-on ' + (st.turnOn ? 'checked' : '') + '> Also turn on <b>Open to learners</b> for these tests (they still open only at the time above)</label>';
+      P.$$('[data-sd]', mb).forEach(function (el) { el.onchange = function () { st[el.dataset.sd] = el.value; }; });
+      P.$('[data-sd-per]', mb).onchange = function (e) { st.perSec = e.target.checked; paint(); };
+      P.$$('[data-ss]', mb).forEach(function (el) { el.onchange = function () { var x = el.dataset.ss.split('|'); st.sec[x[0]] = st.sec[x[0]] || {}; st.sec[x[0]][x[1]] = el.value; }; });
+      P.$$('[data-pt]', mb).forEach(function (el) { el.onchange = function () { st.pick[el.dataset.pt] = el.checked; paint(); }; });
+      P.$$('[data-pk]', mb).forEach(function (b) { b.onclick = function () { var k = b.dataset.pk; tests.forEach(function (A) { st.pick[A.id] = k === 'none' ? false : k === 'all' ? true : (A.type === k ? true : !!st.pick[A.id]); }); paint(); }; });
+      P.$('[data-sd-on]', mb).onchange = function (e) { st.turnOn = e.target.checked; };
+    }
+    function picked() { return tests.filter(function (A) { return st.pick[A.id]; }); }
+    function saveAll(list, change, btn, msg) {
+      P.busy(btn, true);
+      var chain = Promise.resolve();
+      list.forEach(function (A0) { chain = chain.then(function () { var A = JSON.parse(JSON.stringify(A0)); change(A); return P.api('saveAssessment', { assessment: A }); }); });
+      chain.then(function () { return P.pull(); }).then(function () { m.close(); P.toast(msg, 'ok'); body(); }).catch(function (err) { P.busy(btn, false); P.toast(err.message, 'bad'); });
+    }
+    P.$('[data-apply]', m).onclick = function (e) {
+      var list = picked(); if (!list.length) return P.toast('Tick at least one test.');
+      if (!st.date || !st.open) return P.toast('Choose the exam date and the opening time.');
+      var at = function (t) { return t ? st.date + 'T' + t : ''; };
+      if (st.close && st.close <= st.open) return P.toast('The closing time must be after the opening time.');
+      var sw = {};
+      if (st.perSec) for (var sec in st.sec) { var w = st.sec[sec]; if (!w.open && !w.close) continue;
+        if (w.open && w.close && w.close <= w.open) return P.toast('Section ' + sec + ': the closing time must be after the opening time.');
+        sw[sec] = { opensAt: at(w.open), opensIso: P.localToIso(at(w.open)), closesAt: at(w.close), closesIso: P.localToIso(at(w.close)) }; }
+      saveAll(list, function (A) {
+        A.opensAt = at(st.open); A.opensIso = P.localToIso(A.opensAt); A.closesAt = at(st.close); A.closesIso = P.localToIso(A.closesAt);
+        A.secWin = JSON.parse(JSON.stringify(sw)); A.secWinOn = Object.keys(sw).length > 0;
+        if (st.turnOn) A.open = true;
+      }, e.target, 'Exam day set for ' + list.length + ' test' + (list.length > 1 ? 's' : '') + ' ✓');
+    };
+    P.$('[data-clear]', m).onclick = function (e) {
+      var list = picked(); if (!list.length) return P.toast('Tick the tests whose date & time you want to remove.');
+      P.confirm('Remove the date & time from ' + list.length + ' test(s)? They will be open anytime while “Open to learners” is on.', 'Remove times', true).then(function (ok) {
+        if (ok) saveAll(list, function (A) { A.opensAt = A.opensIso = A.closesAt = A.closesIso = ''; A.secWin = {}; A.secWinOn = false; }, e.target, 'Date & time removed ✓');
+      });
+    };
+    paint();
+  }
+
   /* v1.6.5: opening/closing time per class section */
   function secsFor(A) {
     var m = {}; P.state.students.forEach(function (st) { if (st.active !== false && st.section && P.forLearner(A, st)) m[st.section] = 1; });
@@ -712,6 +789,7 @@
         '<div class="field"><label class="f">Reading level</label><div class="row">' + ['ALL'].concat(P.LEVELS).map(function (l) { return '<label class="check small"><input type="checkbox" data-lvl="' + l + '" ' + ((A.levels || []).indexOf(l) >= 0 ? 'checked' : '') + '> ' + (l === 'ALL' ? 'All levels' : esc(l)) + '</label>'; }).join('') + '</div><p class="tiny muted" style="margin:4px 0 0">Learners see this test only if both their grade and their reading level are ticked.</p></div>' +
         '<div class="grid g3"><div class="field"><label class="f">Passing %</label><input class="in" type="number" data-k="passPct" data-num value="' + esc(A.passPct || 75) + '"></div><div class="field"><label class="f">Time limit (minutes, 0 = none)</label><input class="in" type="number" data-k="timeMin" data-num value="' + esc(A.timeMin || 0) + '"></div>' +
         (A.type === 'releveling' ? '<div class="field"><label class="f">Promote from → to</label><div class="row" style="flex-wrap:nowrap"><select class="in" data-k="fromLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.fromLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select><select class="in" data-k="toLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.toLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div></div>' : '') + '</div>' +
+        copyFromSelect(A) +
         '<div class="grid g2"><div class="field"><label class="f">Opens on (date & time, optional)</label><input class="in" type="datetime-local" data-win="opens" value="' + esc(isoToLocal(A.opensIso)) + '"></div><div class="field"><label class="f">Closes on (date & time, optional)</label><input class="in" type="datetime-local" data-win="closes" value="' + esc(isoToLocal(A.closesIso)) + '"></div></div>' +
         secWinBlock(A) +
         '<p class="tiny muted" style="margin-top:-6px">Tick <b>Open to learners</b> as well. Learners see “Opens …” before the opening time; a test still in progress is submitted automatically at the closing time. Work finished late (e.g. sent later from offline phones) is flagged.</p>' +
@@ -741,6 +819,13 @@
       });
       P.$$('[data-ans]', m).forEach(function (r) { r.onchange = function () { setPath(A, r.dataset.ans + 'ans', r.value); }; });
       P.$$('[data-win]', m).forEach(function (el) { el.onchange = function () { var w = el.dataset.win; A[w + 'At'] = el.value; A[w + 'Iso'] = P.localToIso(el.value); }; });
+      var cps = P.$('[data-copysched]', m);
+      if (cps) cps.onchange = function () {
+        var B = P.state.assessments.find(function (x) { return x.id === cps.value; }); if (!B) return;
+        ['opensAt', 'opensIso', 'closesAt', 'closesIso'].forEach(function (k) { A[k] = B[k] || ''; });
+        A.secWin = JSON.parse(JSON.stringify(B.secWin || {})); A.secWinOn = P.secWinCount(B) > 0;
+        P.toast('Date & time copied from “' + B.title + '”. Tap Save test to keep it.', 'ok'); paint();
+      };
       var swOn = P.$('[data-swon]', m);
       if (swOn) swOn.onchange = function () { A.secWinOn = swOn.checked; if (!swOn.checked) A.secWin = {}; paint(); };
       P.$$('[data-sw]', m).forEach(function (el) { el.onchange = function () {

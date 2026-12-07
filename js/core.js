@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.6.5';
+  P.VERSION = '1.6.6';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];

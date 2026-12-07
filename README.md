@@ -341,6 +341,12 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.6.6 — Schedule exam day · copy date & time
+- **Tests → 🗓 Schedule exam day:** type the exam date and the opening/closing time **once**, tick the tests (quick buttons: *All Pre-Tests*, *All Post-Tests*, *All Releveling Exams*, *Select all*) and tap **Apply**. All ticked tests get the same date & time in one step. Each learner still sees only the test for their level and grade.
+- In the same window, tick **Different time per class section** to type only the times per section (the date is shared).
+- **Remove times** clears the date & time of the ticked tests.
+- In **Edit test**, **📋 Copy its date & time** copies the schedule (including section times) from another test.
+
 ### v1.6.5 — time per class section · exam lock
 - **Time per class section:** in *Edit test*, tick **Different time per class section** and set an Opens/Closes time for each section (e.g. HUMSS A at 7:30 AM, TVL HE at 1:00 PM). A section left blank uses the main time. Learners see only their own section's time, and late/early flags use it too.
 - **Exam lock:** once a learner taps **Start**, the back arrow is gone and the phone's Back button/gesture is blocked until the test is submitted. Each try shows "You are in exam mode" and is recorded.
@@ -397,4 +403,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.6.5 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.6.6 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
