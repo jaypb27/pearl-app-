@@ -530,7 +530,7 @@
       P.api('setLevels', { changes: list.map(function (s) { return { lrn: s.lrn, level: lv, reason: rs }; }) }).then(function (r) { m.close(); P.toast(r.count + ' learner(s) moved to ' + lv + ' ✓', 'ok'); return P.pull(); }).then(function () { done && done(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
   }
-  var EVT = { login: 'Logins', 'login-offline': 'Offline logins', 'left-app': 'Left the app', 'screenshot-key': 'Screenshot key', 'copy-attempt': 'Copy attempts', 'print-attempt': 'Print attempts', 'blocked-other-phone': 'Blocked: other phone', 'blocked-phone-used': 'Blocked: phone of another learner', 'other-phone-submit': 'Work sent from another phone', 'other-phone-test': 'Test sent from another phone', 'phone-reset': 'Phone reset by teacher', 'test-auto-submit': 'Test auto-submitted' };
+  var EVT = { login: 'Logins', 'login-offline': 'Offline logins', 'left-app': 'Left the app', 'screenshot-key': 'Screenshot key', 'copy-attempt': 'Copy attempts', 'print-attempt': 'Print attempts', 'blocked-other-phone': 'Blocked: other phone', 'blocked-phone-used': 'Blocked: phone of another learner', 'other-phone-submit': 'Work sent from another phone', 'other-phone-test': 'Test sent from another phone', 'phone-reset': 'Phone reset by teacher', 'test-auto-submit': 'Test auto-submitted', 'test-exit-try': 'Tried to leave a test', 'test-resumed': 'Reopened an unfinished test' };
   P.EVT = EVT;
   function restartDialog(list, done) {
     P.confirm('Restart <b>' + list.length + '</b> learner(s) from <b>Day 1</b> in their current level? Their earlier work stays in the records (as Round 1), and the progress chart will show the new round.', 'Restart').then(function (ok) {
@@ -658,12 +658,44 @@
     P.$$('[data-ed]', root).forEach(function (b) { b.onclick = function () { builder(JSON.parse(JSON.stringify(find(b.dataset.ed)))); }; });
     P.$$('[data-dup]', root).forEach(function (b) { b.onclick = function () { var c = JSON.parse(JSON.stringify(find(b.dataset.dup))); c.id = ''; c.title += ' (copy)'; c.open = false; if (c.type === 'pre') c.type = 'post', c.title = c.title.replace(/Pre-Test/i, 'Post-Test'); builder(c); }; });
     P.$$('[data-del]', root).forEach(function (b) { b.onclick = function () { P.confirm('Delete this test? Results already submitted stay in the database.', 'Delete', true).then(function (ok) { if (ok) P.api('deleteAssessment', { id: b.dataset.del }).then(function () { return P.pull(); }).then(body).catch(function (e) { P.toast(e.message, 'bad'); }); }); }; });
-    P.$$('[data-open]', root).forEach(function (c) { c.onchange = function () { var A = find(c.dataset.open); A.open = c.checked; P.api('saveAssessment', { assessment: A }).then(function () { return P.pull(); }).then(function () { var ts = P.testState(A); P.toast(!A.open ? 'Test closed' : ts === 'soon' ? 'Scheduled — opens ' + P.fmtWhen(new Date(A.opensIso)) : ts === 'ended' ? 'Open, but its closing time has passed. Edit the test to change it.' : 'Test is now open to learners', 'ok'); body(); }).catch(function (e) { c.checked = !c.checked; P.toast(e.message, 'bad'); }); }; });
+    P.$$('[data-open]', root).forEach(function (c) { c.onchange = function () { var A = find(c.dataset.open); A.open = c.checked; P.api('saveAssessment', { assessment: A }).then(function () { return P.pull(); }).then(function () { var ts = P.testState(A); P.toast(!A.open ? 'Test closed' : P.secWinCount(A) ? 'Test is on — each section opens at its own time' : ts === 'soon' ? 'Scheduled — opens ' + P.fmtWhen(new Date(A.opensIso)) : ts === 'ended' ? 'Open, but its closing time has passed. Edit the test to change it.' : 'Test is now open to learners', 'ok'); body(); }).catch(function (e) { c.checked = !c.checked; P.toast(e.message, 'bad'); }); }; });
     P.$$('[data-res]', root).forEach(function (b) { b.onclick = function () { resultsView(find(b.dataset.res)); }; });
   }
 
+  function flagChip(f) { // v1.6.5: readable flags, e.g. exit-tries:3 -> "tried to exit ×3"
+    var x = String(f).split(':'), k = x[0], n = x[1];
+    var L = { late: ['bad', 'late', 'Finished after the closing time'], early: ['bad', 'early', 'Finished before the opening time (phone clock?)'], 'auto-submitted': ['gray', 'auto-submitted', 'Submitted automatically'],
+      'exit-tries': ['bad', 'tried to exit', 'Pressed Back / tried to leave the test (blocked)'], 'left-app': ['warn', 'left the app', 'Switched to another app or closed the app during the test'], reopened: ['warn', 'reopened', 'Closed the app and came back to the unfinished test'] }[k] || ['gray', f, f];
+    return ' <span class="chip ' + L[0] + '" title="' + esc(L[2]) + '">' + esc(L[1]) + (n ? ' ×' + esc(n) : '') + '</span>';
+  }
   function isoToLocal(iso) { if (!iso) return ''; var d = new Date(iso); if (isNaN(d)) return ''; return P.ymd(d) + 'T' + P.hm(d); }
+  /* v1.6.5: opening/closing time per class section */
+  function secsFor(A) {
+    var m = {}; P.state.students.forEach(function (st) { if (st.active !== false && st.section && P.forLearner(A, st)) m[st.section] = 1; });
+    var out = Object.keys(m); if (!out.length) out = P.sections();
+    Object.keys(A.secWin || {}).forEach(function (k) { if (out.indexOf(k) < 0) out.push(k); });
+    return out.sort();
+  }
+  function secWinBlock(A) {
+    var on = A.secWinOn || P.secWinCount(A) > 0; A.secWinOn = on;
+    var h = '<div class="secwin"><label class="check small"><input type="checkbox" data-swon ' + (on ? 'checked' : '') + '> <b>Different time per class section</b> <span class="tiny muted">(for sections with different class schedules)</span></label>';
+    if (on) {
+      var secs = secsFor(A);
+      h += '<p class="tiny muted" style="margin:6px 0 8px">Set the time each section takes the test. Leave a section blank to use the main time above. Each learner sees only their own section\'s time.</p>' +
+        '<div class="sw-head"><span>Section</span><span>Opens</span><span>Closes</span></div>' +
+        (secs.length ? secs.map(function (sec) { var w = (A.secWin || {})[sec] || {};
+          return '<div class="sw-row"><b>' + esc(sec) + '</b><label class="sw-f"><span>Opens</span><input class="in" type="datetime-local" data-sw="' + esc(sec) + '|opens" value="' + esc(w.opensAt || isoToLocal(w.opensIso)) + '"></label><label class="sw-f"><span>Closes</span><input class="in" type="datetime-local" data-sw="' + esc(sec) + '|closes" value="' + esc(w.closesAt || isoToLocal(w.closesIso)) + '"></label></div>'; }).join('') : '<p class="small muted">No sections yet. Add learners first.</p>') +
+        (A.opensIso || A.closesIso ? '<button class="btn ghost xs" style="margin-top:6px" data-swall>Copy the main time to all sections</button>' : '');
+    }
+    return h + '</div>';
+  }
   function windowLine(A) {
+    var nSec = P.secWinCount(A);
+    if (nSec) {
+      var secs = Object.keys(A.secWin).filter(function (k) { return A.secWin[k].opensIso || A.secWin[k].closesIso; }).sort();
+      return '<div class="small" style="margin-top:6px"><span class="chip warn">' + P.icon('clock', 13) + ' Time per section</span> ' + secs.map(function (k) { var w = A.secWin[k]; return '<span class="nowrap"><b>' + esc(k) + '</b> ' + (w.opensIso ? esc(P.fmtDate(w.opensIso, true)) : '—') + (w.closesIso ? '–' + esc(new Date(w.closesIso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })) : '') + '</span>'; }).join(' · ') +
+        (A.opensIso || A.closesIso ? ' · <span class="muted">others: ' + (A.opensIso ? esc(P.fmtDate(A.opensIso, true)) : 'anytime') + '</span>' : '') + '</div>';
+    }
     if (!A.opensIso && !A.closesIso) return '';
     var ts = P.testState(A), lbl = { off: ['gray', 'Not open'], soon: ['warn', 'Scheduled'], ended: ['bad', 'Closed (time ended)'], open: ['ok', 'Open now'] }[ts];
     return '<div class="small" style="margin-top:6px"><span class="chip ' + lbl[0] + '">' + lbl[1] + '</span> ' + (A.opensIso ? P.icon('clock', 13) + ' Opens ' + esc(P.fmtDate(A.opensIso, true)) : '') + (A.closesIso ? ' · Closes ' + esc(P.fmtDate(A.closesIso, true)) : '') + '</div>';
@@ -681,6 +713,7 @@
         '<div class="grid g3"><div class="field"><label class="f">Passing %</label><input class="in" type="number" data-k="passPct" data-num value="' + esc(A.passPct || 75) + '"></div><div class="field"><label class="f">Time limit (minutes, 0 = none)</label><input class="in" type="number" data-k="timeMin" data-num value="' + esc(A.timeMin || 0) + '"></div>' +
         (A.type === 'releveling' ? '<div class="field"><label class="f">Promote from → to</label><div class="row" style="flex-wrap:nowrap"><select class="in" data-k="fromLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.fromLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select><select class="in" data-k="toLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.toLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div></div>' : '') + '</div>' +
         '<div class="grid g2"><div class="field"><label class="f">Opens on (date & time, optional)</label><input class="in" type="datetime-local" data-win="opens" value="' + esc(isoToLocal(A.opensIso)) + '"></div><div class="field"><label class="f">Closes on (date & time, optional)</label><input class="in" type="datetime-local" data-win="closes" value="' + esc(isoToLocal(A.closesIso)) + '"></div></div>' +
+        secWinBlock(A) +
         '<p class="tiny muted" style="margin-top:-6px">Tick <b>Open to learners</b> as well. Learners see “Opens …” before the opening time; a test still in progress is submitted automatically at the closing time. Work finished late (e.g. sent later from offline phones) is flagged.</p>' +
         '<div class="field"><label class="f">Parts counted in the Percentage Score <span class="tiny muted">(none ticked = all parts)</span></label><div class="row">' + (A.sections || []).map(function (sec, si) { return '<label class="check small"><input type="checkbox" data-ssec="' + si + '" ' + ((A.scoreSecs || []).map(Number).indexOf(si) >= 0 ? 'checked' : '') + '> ' + esc(sec.title || 'Part ' + (si + 1)) + '</label>'; }).join('') + '</div><div class="tiny muted">' + (function () { var it = P.scoreItems(A), tp = P.sum(it.map(function (i) { return Number(i.pts) || 1; })); return 'Counted now: <b>' + it.length + ' items</b> (' + tp + ' pts) → Percentage Score = correct ÷ ' + tp + ' × 100'; })() + '</div></div>' +
         '<div class="field"><label class="f">Instructions for learners</label><textarea class="in" data-k="instructions" style="min-height:60px">' + esc(A.instructions || '') + '</textarea></div>';
@@ -708,6 +741,15 @@
       });
       P.$$('[data-ans]', m).forEach(function (r) { r.onchange = function () { setPath(A, r.dataset.ans + 'ans', r.value); }; });
       P.$$('[data-win]', m).forEach(function (el) { el.onchange = function () { var w = el.dataset.win; A[w + 'At'] = el.value; A[w + 'Iso'] = P.localToIso(el.value); }; });
+      var swOn = P.$('[data-swon]', m);
+      if (swOn) swOn.onchange = function () { A.secWinOn = swOn.checked; if (!swOn.checked) A.secWin = {}; paint(); };
+      P.$$('[data-sw]', m).forEach(function (el) { el.onchange = function () {
+        var x = el.dataset.sw.split('|'), sec = x[0], w = x[1]; A.secWin = A.secWin || {};
+        var o = A.secWin[sec] || {}; o[w + 'At'] = el.value; o[w + 'Iso'] = el.value ? P.localToIso(el.value) : '';
+        if (!o.opensIso && !o.closesIso) delete A.secWin[sec]; else A.secWin[sec] = o;
+      }; });
+      var swAll = P.$('[data-swall]', m);
+      if (swAll) swAll.onclick = function () { A.secWin = A.secWin || {}; secsFor(A).forEach(function (sec) { A.secWin[sec] = { opensAt: A.opensAt || isoToLocal(A.opensIso), opensIso: A.opensIso || '', closesAt: A.closesAt || isoToLocal(A.closesIso), closesIso: A.closesIso || '' }; if (!A.opensIso && !A.closesIso) delete A.secWin[sec]; }); paint(); };
       P.$$('[data-ssec]', m).forEach(function (c) { c.onchange = function () { A.scoreSecs = P.$$('[data-ssec]', m).filter(function (x) { return x.checked; }).map(function (x) { return Number(x.dataset.ssec); }); paint(); }; });
       P.$$('[data-secskill]', m).forEach(function (el) { el.onchange = function () { A.sections[el.dataset.secskill].skill = el.value; }; });
       P.$$('[data-itskill]', m).forEach(function (el) { el.onchange = function () { var x = el.dataset.itskill.split(','); A.sections[x[0]].items[x[1]].skill = el.value; }; });
@@ -732,6 +774,9 @@
       var n = 0; A.sections.forEach(function (s) { s.items.forEach(function (it) { if (!it.id) it.id = 'q' + P.uid(); n++; }); });
       if (!n) return P.toast('Add at least one item.');
       if (A.opensIso && A.closesIso && A.closesIso <= A.opensIso) return P.toast('The closing time must be after the opening time.');
+      var badSec = Object.keys(A.secWin || {}).filter(function (k) { var w = A.secWin[k]; return w.opensIso && w.closesIso && w.closesIso <= w.opensIso; })[0];
+      if (badSec) return P.toast('Section ' + badSec + ': the closing time must be after the opening time.');
+      if (!A.secWinOn) A.secWin = {};
       P.busy(e.target, true);
       P.api('saveAssessment', { assessment: A }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('Test saved ✓', 'ok'); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
@@ -764,7 +809,7 @@
       (A.type === 'pre' ? '<button class="btn ok sm" id="place">🎯 Apply level placement</button>' : '') + '<button class="btn soft sm" id="prt">🖨 Print</button></div>' +
       '<div class="row" style="margin-bottom:10px"><button class="btn sm" id="ia" ' + (arows ? '' : 'disabled title="Needs internet"') + '>📊 Item analysis</button><button class="btn sm" id="skp" ' + (arows ? '' : 'disabled') + '>🧠 Reading skills profile</button><button class="btn sm" id="ivp" ' + (arows ? '' : 'disabled') + '>🩹 Intervention plan</button><span class="tiny muted">Percentage Score = correct ÷ ' + P.sum(P.scoreItems(A).map(function (i) { return Number(i.pts) || 1; })) + ' × 100 · Interpretation: ' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL standard') + '</span></div>';
     h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Learner</th><th>Section</th><th>Level</th><th class="c">Auto</th><th class="c">Score</th><th class="c">%</th><th>Comprehension level</th><th class="c">Status</th><th></th></tr></thead><tbody>' +
-      data.map(function (o) { return '<tr><td><span class="name" data-stu="' + esc(o.s.lrn) + '">' + esc(P.name(o.s)) + '</span></td><td>' + esc(o.s.section) + '</td><td>' + P.lvChip(o.r.level || o.s.level) + '</td><td class="c">' + esc(o.r.autoScore) + '/' + esc(o.r.autoTotal) + '</td><td class="c">' + o.rp.score + '/' + o.rp.total + '</td><td class="c"><b>' + o.rp.pct + '%</b></td><td><b class="small">' + esc(o.ip.name) + '</b></td><td class="c">' + (o.rp.pendingManual ? '<span class="chip warn">to check</span>' : o.passed ? '<span class="chip ok">Passed</span>' : '<span class="chip bad">Below</span>') + String(o.r.flags || '').split(',').filter(Boolean).map(function (f) { return ' <span class="chip ' + (f === 'late' || f === 'early' ? 'bad' : 'gray') + '" title="' + esc({ late: 'Finished after the closing time', early: 'Finished before the opening time (phone clock?)', 'auto-submitted': 'Submitted automatically' }[f] || f) + '">' + esc(f) + '</span>'; }).join('') + '</td><td><button class="btn xs soft" data-chk="' + esc(o.r.id) + '">Check</button></td></tr>'; }).join('') +
+      data.map(function (o) { return '<tr><td><span class="name" data-stu="' + esc(o.s.lrn) + '">' + esc(P.name(o.s)) + '</span></td><td>' + esc(o.s.section) + '</td><td>' + P.lvChip(o.r.level || o.s.level) + '</td><td class="c">' + esc(o.r.autoScore) + '/' + esc(o.r.autoTotal) + '</td><td class="c">' + o.rp.score + '/' + o.rp.total + '</td><td class="c"><b>' + o.rp.pct + '%</b></td><td><b class="small">' + esc(o.ip.name) + '</b></td><td class="c">' + (o.rp.pendingManual ? '<span class="chip warn">to check</span>' : o.passed ? '<span class="chip ok">Passed</span>' : '<span class="chip bad">Below</span>') + String(o.r.flags || '').split(',').filter(Boolean).map(flagChip).join('') + '</td><td><button class="btn xs soft" data-chk="' + esc(o.r.id) + '">Check</button></td></tr>'; }).join('') +
       '</tbody></table></div>' + (notYet.length ? '<details style="margin-top:10px"><summary class="small">Not yet taken (' + notYet.length + ')</summary><p class="small">' + notYet.map(function (s) { return esc(P.name(s)) + ' (' + esc(s.section) + ')'; }).join('; ') + '</p></details>' : '');
     var m = P.modal('Results: ' + esc(A.title), h, { wide: true });
     bindStu(m);

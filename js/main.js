@@ -7,6 +7,7 @@
   var current = null;
 
   P.go = function (view, params, replace) {
+    if (P.navLock && current && current.v === 'assess' && view !== 'assess' && P.navLock()) return; // exam mode
     var st = { v: view, p: params || {} };
     if (replace) history.replaceState(st, ''); else history.pushState(st, '');
     render(st);
@@ -19,7 +20,10 @@
     try { fn(st.p || {}); } catch (e) { console.error(e); P.$('#app').innerHTML = '<div class="narrow"><div class="card"><h3>Something went wrong</h3><p class="muted">' + esc(e.message) + '</p><button class="btn" onclick="P.go(\'home\')">Back to start</button></div></div>'; }
   }
   P.rerender = function () { if (current) render(current); };
-  window.addEventListener('popstate', function (e) { if (e.state && e.state.v) render(e.state); else render({ v: 'home' }); });
+  window.addEventListener('popstate', function (e) {
+    if (P.navLock && current && P.navLock()) { history.pushState(current, ''); return; } // exam mode: stay in the test
+    if (e.state && e.state.v) render(e.state); else render({ v: 'home' });
+  });
 
   P.credit = function () {
     var s = P.state.settings;
@@ -318,7 +322,8 @@
     requestAnimationFrame(function () { bar.classList.add('in'); });
     bar.querySelector('[data-ub-later]').onclick = function () { bar.classList.remove('in'); setTimeout(function () { bar.remove(); }, 250); };
     bar.querySelector('[data-ub-go]').onclick = function () {
-      var busy = current && (current.v === 'lesson' || current.v === 'assess');
+      if (P.navLock && current && current.v === 'assess') return P.toast('Finish and submit your test first, then tap Update.');
+      var busy = current && current.v === 'lesson';
       var go = function () {
         bar.querySelector('[data-ub-go]').textContent = 'Updating…';
         if (busy) P.go(P.state.session && P.state.session.role === 'student' ? 'student' : 'home', {}, true); // saves the draft first

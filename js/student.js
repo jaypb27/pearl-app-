@@ -117,12 +117,19 @@
   P.topbar = topbar;
 
   function renderHome(st, pg) {
+    var inTest = P.state.assessments.find(function (A) { var D = pg.drafts['A:' + A.id]; return D && D.started && !pg.results[A.id]; });
+    if (inTest) { // v1.6.5: an unfinished test always comes first
+      var Dt = pg.drafts['A:' + inTest.id]; Dt.reopens = (Dt.reopens || 0) + 1; P.setProgress(st.lrn, pg);
+      P.logEvent('test-resumed', inTest.title + ' (' + Dt.reopens + 'x)');
+      P.toast('Your test is not finished yet. Please complete it and tap Submit test.');
+      return P.go('assess', { id: inTest.id }, true);
+    }
     var x = stats(st, pg), lessons = P.lessonsFor(st.level), s = S();
     var next = lessons.find(function (L) { var k = P.dayStatus(st, pg, L); return k === 'open'; });
     var draft = next && pg.drafts[next.id];
     var got = earned(x, pg);
     var tests = P.state.assessments.filter(function (A) { return A.open && P.forLearner(A, st); });
-    var tstate = function (A) { return P.testState(A); };
+    var tstate = function (A) { return P.testState(A, null, st); }, twin = function (A) { return P.testWin(A, st); };
     var weeks = P.groupBy(lessons, function (L) { return L.week || Math.ceil(L.day / 5); });
     var ini = (st.first || '?').charAt(0) + (st.last || '').charAt(0);
     var TL = { pre: 'Pre-Test', post: 'Post-Test', releveling: 'Releveling Exam', monthly: 'Monthly Long Quiz', exam: 'Term Exam' };
@@ -174,8 +181,8 @@
       return '<div class="list-row"><div class="list-ic">' + P.icon('clipboard', 20) + '</div><div class="grow"><b>' + esc(A.title) + '</b><div class="small muted">' + (TL[A.type] || 'Assessment') + (A.timeMin ? ' · ' + A.timeMin + ' min' : '') + '</div></div>' +
         (r ? '<span class="chip ok">' + P.icon('tick', 13) + ' Done' + (r.autoTotal ? ' · ' + r.autoScore + '/' + r.autoTotal : '') + '</span>' : retakeLocked(A) ? '<span class="chip gray" title="Finish your pearls first">' + P.icon('lock', 13) + ' After Day ' + need + '</span>' :
           tstate(A) === 'soon' ? '<span class="chip gray">' + P.icon('lock', 13) + ' Soon</span>' : tstate(A) === 'ended' ? '<span class="chip bad">Closed</span>' :
-          '<button class="btn sm" data-test="' + esc(A.id) + '">Take test</button>') + '</div>' + (!r && tstate(A) === 'soon' ? '<div class="small" style="margin:-6px 0 8px 52px;color:var(--brand)">' + P.icon('clock', 13) + ' Opens <b>' + esc(P.fmtWhen(new Date(A.opensIso))) + '</b>' + (A.closesIso ? ' · closes ' + esc(P.fmtWhen(new Date(A.closesIso)).replace(/^.* at /, '')) : '') + '</div>' : '') +
-          (!r && tstate(A) === 'open' && A.closesIso ? '<div class="tiny muted" style="margin:-6px 0 8px 52px">Closes ' + esc(P.fmtWhen(new Date(A.closesIso))) + '</div>' : '');
+          '<button class="btn sm" data-test="' + esc(A.id) + '">Take test</button>') + '</div>' + (!r && tstate(A) === 'soon' ? '<div class="small" style="margin:-6px 0 8px 52px;color:var(--brand)">' + P.icon('clock', 13) + ' Opens <b>' + esc(P.fmtWhen(new Date(twin(A).opensIso))) + '</b>' + (twin(A).closesIso ? ' · closes ' + esc(P.fmtWhen(new Date(twin(A).closesIso)).replace(/^.* at /, '')) : '') + '</div>' : '') +
+          (!r && tstate(A) === 'open' && twin(A).closesIso ? '<div class="tiny muted" style="margin:-6px 0 8px 52px">Closes ' + esc(P.fmtWhen(new Date(twin(A).closesIso))) + '</div>' : '');
     }).join('') : '<div class="empty">No open tests right now.</div>') + '</div></section>';
     /* ME */
     h += '<section data-panel="me"' + (tab === 'me' ? '' : ' class="hide"') + '><div class="panel-title"><h2>My Profile</h2></div>' +
@@ -717,9 +724,9 @@
     loadPg(st).then(function (pg) {
       if (pg.results[A.id]) return assessDone(st, A, pg.results[A.id]);
       var D = pg.drafts['A:' + A.id] || { answers: {}, started: null, audio: {} };
-      var ts = P.testState(A);
+      var ts = P.testState(A, null, st), W = P.testWin(A, st);
       if (!D.started && ts !== 'open') {
-        P.$('#app').innerHTML = P.topbar() + '<div class="narrow"><div class="card center"><div style="font-size:2.4rem">' + (ts === 'soon' ? '⏰' : '🔒') + '</div><h2>' + esc(A.title) + '</h2><p>' + (ts === 'soon' ? 'This test opens <b>' + esc(P.fmtWhen(new Date(A.opensIso))) + '</b>.' : ts === 'ended' ? 'This test closed ' + esc(P.fmtWhen(new Date(A.closesIso))) + '.' : 'This test is not open.') + '</p><button class="btn ghost" onclick="history.back()">Back</button></div></div>';
+        P.$('#app').innerHTML = P.topbar() + '<div class="narrow"><div class="card center"><div style="font-size:2.4rem">' + (ts === 'soon' ? '⏰' : '🔒') + '</div><h2>' + esc(A.title) + '</h2><p>' + (ts === 'soon' ? 'This test opens <b>' + esc(P.fmtWhen(new Date(W.opensIso))) + '</b>.' : ts === 'ended' ? 'This test closed ' + esc(P.fmtWhen(new Date(W.closesIso))) + '.' : 'This test is not open.') + '</p><button class="btn ghost" onclick="history.back()">Back</button></div></div>';
         return;
       }
       pg.drafts['A:' + A.id] = D;
@@ -733,7 +740,7 @@
         P.$('#start').onclick = function () { D.started = new Date().toISOString(); save(); P.rerender(); };
         return;
       }
-      var h = '<div class="lesson-top"><div class="row"><button class="icon-btn" onclick="history.back()">' + P.icon('back', 22) + '</button><div class="grow"><div class="small muted">' + typeLbl + '</div><b>' + esc(A.title) + '</b></div>' + (A.timeMin || A.closesIso ? '<span class="timer" id="atm"></span>' : '') + '</div></div><div class="wrap" style="max-width:820px">';
+      var h = '<div class="lesson-top exam-top"><div class="row"><span class="exam-lock" title="Exam mode">' + P.icon('lock', 18) + '</span><div class="grow"><div class="small muted">' + typeLbl + '</div><b>' + esc(A.title) + '</b></div>' + (A.timeMin || P.testWin(A, st).closesIso ? '<span class="timer" id="atm"></span>' : '') + '</div></div><div class="wrap" style="max-width:820px">';
       var n = 0;
       (A.sections || []).forEach(function (sec) {
         h += '<div class="card" style="margin-bottom:12px"><h3>' + esc(sec.title || '') + '</h3>' + (sec.passage ? '<div class="passage" style="margin-bottom:12px">' + String(sec.passage).split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</div>' : '');
@@ -763,7 +770,7 @@
           var R = new P.Recorder(); R.start(function (s) { lab.textContent = '● Recording ' + P.mmss(s); }).then(function () { recs[id] = R; b.textContent = '⏹ Stop'; }).catch(function (e) { lab.textContent = e.message; });
         };
       });
-      var closeT = A.closesIso ? new Date(A.closesIso).getTime() - (Number(P.state.clockOffset) || 0) : 0;
+      var Wc = P.testWin(A, st), closeT = Wc.closesIso ? new Date(Wc.closesIso).getTime() - (Number(P.state.clockOffset) || 0) : 0;
       if (A.timeMin || closeT) {
         var end = Math.min(A.timeMin ? new Date(D.started).getTime() + A.timeMin * 60000 : Infinity, closeT || Infinity);
         tick = setInterval(function () { var left = (end - Date.now()) / 1000, el = P.$('#atm'); if (el) el.textContent = P.mmss(Math.max(0, left)); if (left <= 0) { clearInterval(tick); P.toast('Time is up! Submitting your test.'); finish(); } }, 1000);
@@ -773,13 +780,23 @@
         leaveNote: function (n) { return maxL ? 'You left the test ' + n + ' time' + (n > 1 ? 's' : '') + '. After ' + maxL + ', your test is submitted automatically.' : 'Leaving the test is recorded.'; },
         onLeave: function (n) { D.leaves = (D.leaves || 0) + 1; save(); if (maxL && D.leaves >= maxL && !done) { P.logEvent('test-auto-submit', A.title + ' after ' + D.leaves + ' exits'); finish(true); } }
       });
-      P.cleanup = function () { unguard(); clearInterval(tick); Object.keys(recs).forEach(function (k) { recs[k].cancel(); }); };
+      /* v1.6.5 exam lock: once started, the learner stays in the test until it is submitted.
+         The phone's Back button/gesture is blocked and every try is recorded for the teacher. */
+      var lockModal = null;
+      P.navLock = function () {
+        if (done) return false;
+        D.exitTries = (D.exitTries || 0) + 1; save();
+        P.logEvent('test-exit-try', A.title + ' (' + D.exitTries + 'x)');
+        if (!lockModal || !lockModal.isConnected) lockModal = P.modal('You are in exam mode', '<div class="center"><div style="font-size:2.4rem">🔒</div><p>You cannot leave the test until you finish it and tap <b>Submit test</b>.</p><p class="small" style="color:var(--bad)">This attempt to leave was recorded' + (D.exitTries > 1 ? ' (' + D.exitTries + ' times)' : '') + '. Your teacher will see it.</p></div>', { foot: '<button class="btn" data-x>Back to my test</button>' });
+        return true;
+      };
+      P.cleanup = function () { P.navLock = null; unguard(); clearInterval(tick); Object.keys(recs).forEach(function (k) { recs[k].cancel(); }); };
       P.$('#fin').onclick = function () {
         var missing = items.filter(function (it) { return it.type === 'oral' ? !D.audio[it.id] : !(D.answers[it.id] || '').toString().trim(); }).length;
         P.confirm(missing ? 'You still have <b>' + missing + '</b> unanswered item(s). Submit anyway?' : 'Submit your test now? You cannot change your answers after this.', 'Submit').then(function (ok) { if (ok) finish(); });
       };
       function finish(byLeaving) {
-        if (done) return; done = true;
+        if (done) return; done = true; P.navLock = null;
         clearInterval(tick);
         var auto = 0, autoTotal = 0, manual = 0, detail = {};
         items.forEach(function (it) {
@@ -790,7 +807,7 @@
           else manual += pts;
         });
         var now = new Date().toISOString();
-        var r = { id: st.lrn + '-' + A.id + '-' + P.uid(), assessmentId: A.id, title: A.title, type: A.type, level: st.level, answers: D.answers, auto: detail, autoScore: auto, autoTotal: autoTotal, manualPending: manual, completedAt: now, startedAt: D.started, leaves: D.leaves || 0, autoSubmitted: !!byLeaving, device: P.deviceId(), cycle: st.cycle || 0, syId: S().syId || '' };
+        var r = { id: st.lrn + '-' + A.id + '-' + P.uid(), assessmentId: A.id, title: A.title, type: A.type, level: st.level, answers: D.answers, auto: detail, autoScore: auto, autoTotal: autoTotal, manualPending: manual, completedAt: now, startedAt: D.started, leaves: D.leaves || 0, exitTries: D.exitTries || 0, reopens: D.reopens || 0, autoSubmitted: !!byLeaving, device: P.deviceId(), cycle: st.cycle || 0, syId: S().syId || '' };
         var blobs = items.filter(function (it) { return it.type === 'oral' && D.audio[it.id]; }).map(function (it) { return { key: 'arec:' + st.lrn + ':' + A.id + ':' + it.id, itemId: it.id }; });
         pg.results[A.id] = { autoScore: auto, autoTotal: autoTotal, manualPending: manual, completedAt: now, type: A.type };
         delete pg.drafts['A:' + A.id];

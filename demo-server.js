@@ -8,7 +8,7 @@
  * Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone
  */
 
-var APP_VERSION = '1.6.4';
+var APP_VERSION = '1.6.5';
 var CHUNK = 45000; // safe size per cell (Sheets limit is 50,000 chars)
 
 var SHEETS = {
@@ -376,16 +376,26 @@ function submitResultIn_(req, late) {
   (req.audios || []).forEach(function (a) { var x = saveAudio_(a, s, 'Assessment_' + r.assessmentId + '_' + a.itemId); audios[a.itemId] = x; });
   var syncedAt = now_();
   var A = assessmentById_(r.assessmentId), flags = [], done = String(r.completedAt || syncedAt);
-  if (A && A.closesIso && done > addMin_(A.closesIso, 2)) flags.push('late');
-  if (A && A.opensIso && done < addMin_(A.opensIso, -2)) flags.push('early');
+  var W = testWin_(A, s);
+  if (W.closesIso && done > addMin_(W.closesIso, 2)) flags.push('late');
+  if (W.opensIso && done < addMin_(W.opensIso, -2)) flags.push('early');
   if (r.autoSubmitted) flags.push('auto-submitted');
-  var data = { answers: r.answers, auto: r.auto, audios: audios, levelAtTest: r.level, leaves: r.leaves || 0, autoSubmitted: !!r.autoSubmitted, device: r.device || '', flags: flags };
+  if (Number(r.exitTries) > 0) flags.push('exit-tries:' + Number(r.exitTries));
+  if (Number(r.leaves) > 0) flags.push('left-app:' + Number(r.leaves));
+  if (Number(r.reopens) > 0) flags.push('reopened:' + Number(r.reopens));
+  var data = { answers: r.answers, auto: r.auto, audios: audios, levelAtTest: r.level, leaves: r.leaves || 0, exitTries: Number(r.exitTries) || 0, reopens: Number(r.reopens) || 0, autoSubmitted: !!r.autoSubmitted, device: r.device || '', flags: flags };
   withLock_(function () {
     append_('Results', [r.id, s.lrn, fullName_(s), s.section, r.level || s.level, r.assessmentId, r.title, r.type, r.autoScore, r.autoTotal, r.manualPending || 0, r.completedAt || syncedAt, syncedAt, JSON.stringify(data), flags.join(',')]);
   });
   return { ok: true, id: r.id, syncedAt: syncedAt };
 }
 
+function testWin_(A, s) { // v1.6.5: the learner's own section may have its own opening/closing time
+  if (!A) return {};
+  var w = A.secWin && s && A.secWin[s.section];
+  if (w && (w.opensIso || w.closesIso)) return { opensIso: w.opensIso || '', closesIso: w.closesIso || '' };
+  return { opensIso: A.opensIso || '', closesIso: A.closesIso || '' };
+}
 function addMin_(iso, m) { return new Date(new Date(iso).getTime() + m * 6e4).toISOString(); }
 function assessmentById_(id) {
   var r = rows_('Assessments').filter(function (x) { return x[0] === id; })[0];

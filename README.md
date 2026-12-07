@@ -341,6 +341,13 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.6.5 — time per class section · exam lock
+- **Time per class section:** in *Edit test*, tick **Different time per class section** and set an Opens/Closes time for each section (e.g. HUMSS A at 7:30 AM, TVL HE at 1:00 PM). A section left blank uses the main time. Learners see only their own section's time, and late/early flags use it too.
+- **Exam lock:** once a learner taps **Start**, the back arrow is gone and the phone's Back button/gesture is blocked until the test is submitted. Each try shows "You are in exam mode" and is recorded.
+- Closing the app does not escape the test: when it is reopened, it goes straight back into the unfinished test (answers kept, timer still running).
+- Teachers see these in the test results: **tried to exit ×N**, **left the app ×N**, **reopened ×N** (plus late, early, auto-submitted).
+- The update banner never interrupts a test; it waits until the test is submitted.
+
 ### v1.6.4 — automatic update banner
 - When you upload new files to GitHub, every phone that opens the app online downloads the new version in the background (it also checks every 30 minutes while the app is open).
 - A pink banner then appears at the top: **New version available — Update / Later**. Tapping **Update** reloads the app into the new version. Saved work, drafts and unsent answers stay on the phone.
@@ -390,4 +397,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.6.4 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.6.5 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*

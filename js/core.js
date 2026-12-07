@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.6.4';
+  P.VERSION = '1.6.5';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -509,13 +509,21 @@
   };
   P.localToIso = function (v) { if (!v) return ''; var d = new Date(v); return isNaN(d) ? '' : d.toISOString(); }; // 'YYYY-MM-DDTHH:mm' typed on the teacher's device
   /* 'off' (not open to learners) · 'soon' (opens later) · 'ended' (closing time passed) · 'open' */
-  P.testState = function (A, when) {
+  /* v1.6.5: a test may open and close at a different time for each class section.
+     A section with no time of its own uses the test's main opening/closing time. */
+  P.testWin = function (A, st) {
+    var w = st && A && A.secWin && A.secWin[st.section];
+    if (w && (w.opensIso || w.closesIso)) return { opensIso: w.opensIso || '', closesIso: w.closesIso || '', own: true };
+    return { opensIso: (A && A.opensIso) || '', closesIso: (A && A.closesIso) || '', own: false };
+  };
+  P.testState = function (A, when, st) {
     if (!A || !A.open) return 'off';
-    var t = (when || P.now()).toISOString();
-    if (A.opensIso && t < A.opensIso) return 'soon';
-    if (A.closesIso && t > A.closesIso) return 'ended';
+    var t = (when || P.now()).toISOString(), w = P.testWin(A, st);
+    if (w.opensIso && t < w.opensIso) return 'soon';
+    if (w.closesIso && t > w.closesIso) return 'ended';
     return 'open';
   };
+  P.secWinCount = function (A) { return Object.keys((A && A.secWin) || {}).filter(function (k) { var w = A.secWin[k]; return w && (w.opensIso || w.closesIso); }).length; };
 
   /* ---------------- v1.6: skills, scoring & interpretation ---------------- */
   P.interpCfg = function () { var c = P.state.settings.interp; return c && c.mode === 'custom' && c.bands && c.bands.length ? c : P.PEARL_INTERP; };
