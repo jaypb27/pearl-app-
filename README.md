@@ -341,6 +341,10 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.7.1 — Exit demo
+- In Demo mode, the home screen shows **↩ Exit demo — back to my school** (tapping the ☆ Demo chip offers it too). It goes back to the school database set in config.js, and you log in with your real account.
+- Safety: work saved on a phone for the school database is never uploaded to the demo; it stays on the phone and uploads after leaving demo mode.
+
 ### v1.7.0 — Releveling results report · Retest · Messages
 - **Releveling Exam Results** (Reports tab, or the 🎓 button in a releveling exam's results): learners who should take it, who took it (%), who passed (%), **who move up** (% of eligible; moved or not yet applied), who did not pass (stay and restart from Day 1), who are not yet checked, and **who did not take it** (%), with a per-section table, name lists, phone-registration status and a **CSV** download. The results window also shows these numbers at the top.
 - **Retest:** in a test's results, tap ↺ on a learner (or **Allow a retest…** — it ticks those who left the app). Their attempt is kept but marked *voided* and no longer counts; they can take the test again — on the test's schedule, or open just for them until a time you choose (even if the test has closed). For a releveling exam, a learner already moved up by that attempt goes back until the retest decides. They get a message in the app.
@@ -410,4 +414,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.7.0 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.7.1 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*

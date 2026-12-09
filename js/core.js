@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.7.0';
+  P.VERSION = '1.7.1';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -320,9 +320,10 @@
   };
 
   /* ---------------- outbox (offline queue) ---------------- */
-  P.refreshPending = function () { return P.outboxAll().then(function (a) { P.state.pending = a.length; P.emit('sync'); return a; }); };
+  P.forThisDb = function (it) { return it.api ? it.api === P.apiUrl() : !P.isDemo(); }; // v1.7.1
+  P.refreshPending = function () { return P.outboxAll().then(function (a) { P.state.pending = a.filter(P.forThisDb).length; P.emit('sync'); return a; }); };
   P.queue = function (kind, payload, blobs) {
-    var item = { id: payload.rec.id, kind: kind, payload: payload, blobs: blobs || [], createdAt: new Date().toISOString(), tries: 0 };
+    var item = { id: payload.rec.id, kind: kind, payload: payload, blobs: blobs || [], createdAt: new Date().toISOString(), tries: 0, api: P.apiUrl() };
     return P.outboxPut(item).then(P.refreshPending).then(function () { P.syncSoon(300); return item; });
   };
 
@@ -330,6 +331,7 @@
   P.flush = function () {
     if (flushing) return flushing;
     flushing = P.outboxAll().then(function (items) {
+      items = items.filter(P.forThisDb); // work saved for another database waits until the app is connected to it again
       items.sort(function (a, b) { return a.createdAt < b.createdAt ? -1 : 1; });
       var done = 0, failed = 0, lastErr = null;
       return items.reduce(function (pr, it) {
@@ -425,7 +427,7 @@
     return '<button class="sync ' + cls + '" data-sync title="Last sync: ' + P.esc(P.fmtDate(s.lastSync, true)) + '">' + txt + '</button>';
   };
   P.on('sync', function () { P.$$('[data-sync]').forEach(function (b) { b.outerHTML = P.syncChip(); }); });
-  document.addEventListener('click', function (e) { if (e.target.closest('[data-sync]')) P.sync({ force: false }); });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-sync]')) { if (P.isDemo() && P.exitDemo) return P.exitDemo(); P.sync({ force: false }); } });
 
   /* ---------------- student progress (local) ---------------- */
   P.pgKey = function (lrn) { var y = P.state.settings.syId; return 'progress:' + (y ? y + ':' : '') + lrn; }; // progress is kept per school year

@@ -46,10 +46,11 @@
       '<div class="role t" data-r="teacher"><div class="e">' + P.icon('board', 32) + '</div><b>Teacher</b><span class="small muted">Monitor, check & assess</span></div></div>' +
       '<div class="card flat status-card small"><div class="row" style="justify-content:center">' + P.syncChip() + '<span class="muted">' + esc(ready) + '</span></div>' +
       '<div class="row" style="justify-content:center"><button class="btn soft sm" data-dl>' + P.icon('download', 16) + ' Update data</button><button class="btn soft sm hide" data-install>' + P.icon('phone', 16) + ' Install app</button><button class="btn ghost sm" data-conn>' + P.icon('link', 16) + ' Connection</button></div></div>' +
-      (P.isDemo() ? '<div class="note info" style="margin-top:12px"><b>Demo mode.</b> Learner: LRN <span class="kbd">123456789012</span> PIN <span class="kbd">9012</span>. Teacher: <span class="kbd">demo</span> / <span class="kbd">demo1234</span>. Data stays on this device only.</div>' : '') +
+      (P.isDemo() ? '<div class="note info" style="margin-top:12px"><b>Demo mode.</b> Learner: LRN <span class="kbd">123456789012</span> PIN <span class="kbd">9012</span>. Teacher: <span class="kbd">demo</span> / <span class="kbd">demo1234</span>. Data stays on this device only.<div style="margin-top:10px"><button class="btn sm" data-exitdemo>↩ Exit demo — back to my school</button></div></div>' : '') +
       '</div>' + P.credit() + '</div>';
     P.$$('.role').forEach(function (el) { el.onclick = function () { P.go(el.dataset.r === 'student' ? 'studentLogin' : 'teacherLogin'); }; });
     P.$('[data-conn]').onclick = function () { P.go('connect'); };
+    var xd = P.$('[data-exitdemo]'); if (xd) xd.onclick = function () { P.exitDemo(); };
     if (installEvt) P.$('[data-install]').classList.remove('hide');
     P.$('[data-install]').onclick = function () { if (installEvt) { installEvt.prompt(); installEvt = null; } };
     P.$('[data-dl]').onclick = function (e) {
@@ -70,10 +71,12 @@
   P.views.connect = function () {
     var cur = P.apiUrl();
     P.$('#app').innerHTML = '<div class="auth-top"><img src="' + esc(P.logo()) + '" alt=""><h2>Connect to your school\'s PEARL database</h2><p class="small">Paste the Web App URL of your school\'s Google Apps Script deployment.<br>Your teacher or coordinator will give this to you (or a link that sets it automatically).</p></div>' +
-      '<div class="auth-card"><div class="card"><label class="f">Web App URL</label><input class="in" id="u" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(cur === 'demo' ? '' : cur) + '">' +
+      '<div class="auth-card"><div class="card"><label class="f">Web App URL</label><input class="in" id="u" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(cur === 'demo' ? schoolUrl() : cur) + '">' +
       '<div class="row" style="margin-top:12px"><button class="btn grow" id="go">Connect</button></div><p class="small muted" id="msg"></p></div>' +
       '<div class="card flat center" style="margin-top:12px"><p class="small">Just looking around? Try the app with sample data. Nothing is uploaded.</p><button class="btn gold" id="demo">✨ Try Demo Mode</button></div>' +
+      (cur === 'demo' ? '<div class="note info small" style="margin-top:12px">You are in <b>Demo mode</b>. ' + (schoolUrl() ? 'Tap <b>Exit demo</b> to go back to your school\'s database.' : 'Paste your school\'s Web App URL above and tap <b>Connect</b>.') + (schoolUrl() ? '<div style="margin-top:8px"><button class="btn sm" id="xdemo">↩ Exit demo — back to my school</button></div>' : '') + '</div>' : '') +
       (cur ? '<p class="center"><button class="btn ghost sm" id="back">← Back</button></p>' : '') + '</div>' + P.credit();
+    var xd2 = P.$('#xdemo'); if (xd2) xd2.onclick = function () { P.exitDemo(true); };
     P.$('#go').onclick = function (e) {
       var u = P.$('#u').value.trim(), b = e.currentTarget, msg = P.$('#msg');
       if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) { msg.textContent = 'That does not look like an Apps Script Web App URL (it should start with https://script.google.com/macros/s/…).'; return; }
@@ -91,6 +94,23 @@
       resetLocal().then(function () { return P.Demo.init(); }).then(function () { return P.sync({ force: true, silent: true }); }).then(function () { P.go('home', {}, true); });
     };
     var bk = P.$('#back'); if (bk) bk.onclick = function () { history.back(); };
+  };
+  /* v1.7.1: leave Demo mode and go back to the school's real database (the link in config.js) */
+  function schoolUrl() { return (window.PEARL_CONFIG && PEARL_CONFIG.apiUrl) || ''; }
+  P.exitDemo = function (noAsk) {
+    var go = function () {
+      localStorage.removeItem('pearl_api');
+      return resetLocal().then(function () {
+        if (!P.apiUrl()) { P.toast('Paste your school\'s Web App URL to connect.'); return P.go('connect', {}, true); }
+        P.toast('Leaving demo… connecting to your school');
+        return P.api('info').then(function (info) { P.state.salt = info.salt; return P.kvSet('salt', info.salt); })
+          .then(function () { return P.sync({ force: true, silent: true }); })
+          .then(function () { P.toast('Back to ' + (P.state.settings.schoolName || 'your school') + ' ✓ Please log in.', 'ok'); P.go('home', {}, true); })
+          .catch(function () { P.toast('You are out of demo mode. Connect to the internet and tap Update data.', '', 7000); P.go('home', {}, true); });
+      });
+    };
+    if (noAsk) return go();
+    P.confirm('<b>You are in Demo mode</b> (sample data only).<br>Exit demo and go back to ' + (schoolUrl() ? 'your school\'s database' : 'the connection screen') + '? You will log in again with your real account.', '↩ Exit demo').then(function (ok) { if (ok) go(); });
   };
   function resetLocal() {
     var s = P.state; s.settings = Object.assign({}, P.DEFAULT_SETTINGS); s.students = []; s.lessons = []; s.assessments = []; s.users = []; s.stamps = {}; s.session = null;
