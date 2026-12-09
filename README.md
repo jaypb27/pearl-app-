@@ -341,6 +341,13 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.7.0 — Releveling results report · Retest · Messages
+- **Releveling Exam Results** (Reports tab, or the 🎓 button in a releveling exam's results): learners who should take it, who took it (%), who passed (%), **who move up** (% of eligible; moved or not yet applied), who did not pass (stay and restart from Day 1), who are not yet checked, and **who did not take it** (%), with a per-section table, name lists, phone-registration status and a **CSV** download. The results window also shows these numbers at the top.
+- **Retest:** in a test's results, tap ↺ on a learner (or **Allow a retest…** — it ticks those who left the app). Their attempt is kept but marked *voided* and no longer counts; they can take the test again — on the test's schedule, or open just for them until a time you choose (even if the test has closed). For a releveling exam, a learner already moved up by that attempt goes back until the retest decides. They get a message in the app.
+- **Messages (new tab):** send a message to one learner, several learners, a section, a reading level, or everyone in your sections (quick templates included). Learners see a 🔔 with a red count and a pop-up; messages stay readable offline once downloaded, and learners can reply (replies typed offline are sent later). Teachers see **Seen by N of M**, who has not seen it (with a one-tap reminder), and the replies. Also from a test's results: ✉ per learner and **Remind those who have not taken it**.
+- Phone notifications: learners can tap **Turn on** in Messages to also get a phone notification while the app is open or in the background. (Messages arrive when the phone is online.)
+- New sheets **Messages** and **MsgReads** are created automatically, and a **Retest** column is added to Students. Paste the new Code.gs and deploy a **New version**.
+
 ### v1.6.6 — Schedule exam day · copy date & time
 - **Tests → 🗓 Schedule exam day:** type the exam date and the opening/closing time **once**, tick the tests (quick buttons: *All Pre-Tests*, *All Post-Tests*, *All Releveling Exams*, *Select all*) and tap **Apply**. All ticked tests get the same date & time in one step. Each learner still sees only the test for their level and grade.
 - In the same window, tick **Different time per class section** to type only the times per section (the date is shared).
@@ -403,4 +410,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.6.6 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.7.0 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*

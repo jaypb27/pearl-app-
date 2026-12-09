@@ -149,6 +149,38 @@
     var up = rows.filter(function (r) { return P.LEVELS.indexOf(r[3]) > P.LEVELS.indexOf(r[2]); }).length;
     return h + '<p class="small"><b>' + up + '</b> level-up movement(s) recorded.</p>' + signatures();
   };
+  /* v1.7: releveling exam results — who moves up, who stays, who has not taken it */
+  R.relevelResults = function (o) {
+    var A = o.A, rr = o.rr, st = o.stats, pass = Number(A.passPct) || 75;
+    var to = A.toLevel || 'the next level', from = A.fromLevel || '';
+    var LBL = { moved: 'Moved to ' + to, toMove: 'Passed — to be moved', restarted: 'Retained · restarted Day 1', below: 'Did not pass', pending: 'Not yet checked' };
+    var bySec = {};
+    var add = function (sec, k) { var b = bySec[sec] = bySec[sec] || { eligible: 0, took: 0, passed: 0, up: 0, below: 0, pending: 0, notYet: 0 }; b[k]++; };
+    rr.data.forEach(function (x) { var sec = x.s.section || '—'; add(sec, 'eligible'); add(sec, 'took'); if (x.status === 'pending') add(sec, 'pending'); else if (x.status === 'moved' || x.status === 'toMove') { add(sec, 'passed'); add(sec, 'up'); } else add(sec, 'below'); });
+    rr.notYet.forEach(function (s) { add(s.section || '—', 'eligible'); add(s.section || '—', 'notYet'); });
+    var secs = Object.keys(bySec).sort();
+    var tot = { eligible: 0, took: 0, passed: 0, up: 0, below: 0, pending: 0, notYet: 0 }; secs.forEach(function (k) { Object.keys(tot).forEach(function (f) { tot[f] += bySec[k][f]; }); });
+    var row = function (name, b, bold) { var chk = b.took - b.pending; return '<tr' + (bold ? ' style="font-weight:700;background:#FBF3F7"' : '') + '><td class="l">' + esc(name) + '</td><td>' + b.eligible + '</td><td>' + b.took + '</td><td>' + P.pct(b.took, b.eligible) + '%</td><td>' + b.passed + '</td><td>' + P.pct(b.passed, chk) + '%</td><td class="good">' + b.up + '</td><td>' + P.pct(b.up, b.eligible) + '%</td><td>' + b.below + '</td><td>' + b.pending + '</td><td class="' + (b.notYet ? 'bad' : '') + '">' + b.notYet + '</td><td>' + P.pct(b.notYet, b.eligible) + '%</td></tr>'; };
+    var h = letterhead('Releveling Exam Results', esc(A.title) + (String(A.title).indexOf(to) >= 0 ? '' : ' · ' + esc(from) + ' → ' + esc(to)) + ' · Passing ' + pass + '%' + (o.section ? ' · Section: ' + esc(o.section) : ''));
+    h += '<h4>A. Summary</h4><table><tr><th>Learners who should take it</th><th>Took the exam</th><th>Passed</th><th>Move up to ' + esc(to) + '</th><th>Did not pass</th><th>Not yet checked</th><th>Did not take</th></tr><tr style="font-size:13px"><td><b>' + st.eligible + '</b></td><td><b>' + st.took + '</b> (' + st.tookPct + '%)</td><td><b>' + st.passed + '</b> (' + st.passPct + '% of checked)</td><td class="good">' + (st.moved + st.toMove) + ' (' + st.movedPct + '% of eligible)' + (st.toMove ? '<br><span style="font-size:10px">' + st.moved + ' moved · ' + st.toMove + ' not yet applied</span>' : '') + '</td><td>' + st.below + (st.restarted ? '<br><span style="font-size:10px">' + st.restarted + ' restarted Day 1</span>' : '') + '</td><td>' + st.pending + '</td><td class="' + (st.notYet ? 'bad' : '') + '">' + st.notYet + ' (' + st.notYetPct + '%)</td></tr></table>';
+    h += '<h4>B. Per section</h4><table><tr><th>Section</th><th>Eligible</th><th>Took</th><th>% took</th><th>Passed</th><th>% passed</th><th>Move up</th><th>% move up</th><th>Did not pass</th><th>To check</th><th>Did not take</th><th>% did not take</th></tr>' + secs.map(function (k) { return row(k, bySec[k]); }).join('') + (secs.length > 1 ? row('TOTAL', tot, true) : '') + '</table>';
+    var list = function (title, arr, cols, fn) { return '<h4>' + title + ' (' + arr.length + ')</h4>' + (arr.length ? '<table><tr><th>#</th>' + cols.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr>' + arr.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td>' + fn(x) + '</tr>'; }).join('') + '</table>' : '<p class="small">None.</p>'); };
+    var flagTxt = function (x) { return String(x.r.flags || '').split(',').filter(function (f) { return /left-app|exit-tries|auto-submitted|late/.test(f); }).map(function (f) { var k = f.split(':'); return ({ 'left-app': 'left the app', 'exit-tries': 'tried to exit', 'auto-submitted': 'auto-submitted', late: 'late' }[k[0]] || k[0]) + (k[1] ? ' ×' + k[1] : ''); }).join(', '); };
+    var up = rr.data.filter(function (x) { return x.status === 'moved' || x.status === 'toMove'; }), down = rr.data.filter(function (x) { return x.status === 'below' || x.status === 'restarted'; }), pend = rr.data.filter(function (x) { return x.status === 'pending'; });
+    h += list('C. Passers who move up to ' + esc(to), up, ['Learner', 'Section', 'Sex', 'Score', '%', 'Status'], function (x) { return '<td class="l">' + esc(P.name(x.s)) + '</td><td>' + esc(x.s.section) + '</td><td>' + esc(x.s.sex || '') + '</td><td>' + x.rp.score + '/' + x.rp.total + '</td><td>' + x.rp.pct + '%</td><td class="good">' + esc(LBL[x.status]) + '</td>'; });
+    h += list('D. Did not pass — stay in ' + esc(from) + ' and restart from Day 1', down, ['Learner', 'Section', 'Sex', 'Score', '%', 'Status', 'Notes'], function (x) { return '<td class="l">' + esc(P.name(x.s)) + '</td><td>' + esc(x.s.section) + '</td><td>' + esc(x.s.sex || '') + '</td><td>' + x.rp.score + '/' + x.rp.total + '</td><td>' + x.rp.pct + '%</td><td>' + esc(LBL[x.status]) + '</td><td class="l">' + esc(flagTxt(x)) + '</td>'; });
+    if (pend.length) h += list('E. Not yet checked (written/oral items)', pend, ['Learner', 'Section', 'Auto score'], function (x) { return '<td class="l">' + esc(P.name(x.s)) + '</td><td>' + esc(x.s.section) + '</td><td>' + esc(x.r.autoScore) + '/' + esc(x.r.autoTotal) + '</td>'; });
+    h += list((pend.length ? 'F' : 'E') + '. Did not take the exam', P.sortBy(rr.notYet, function (s) { return s.section + P.name(s); }), ['Learner', 'Section', 'Sex', 'Level', 'Phone registered', 'Note'], function (s) { return '<td class="l">' + esc(P.name(s)) + '</td><td>' + esc(s.section) + '</td><td>' + esc(s.sex || '') + '</td><td class="' + lvCls(s.level) + '">' + esc(s.level) + '</td><td>' + (s.device ? 'Yes' : '<span class="bad">No</span>') + '</td><td class="l">' + (P.retestGrant(A, s) ? 'Retest allowed' : '') + '</td>'; });
+    o.csvName = 'releveling-results-' + String(A.title).replace(/[^\w]+/g, '-').toLowerCase() + '.csv';
+    o.csv = function () {
+      var q = function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+      var lines = [['Learner', 'LRN', 'Section', 'Sex', 'Level at test', 'Score', 'Total', 'Percent', 'Result', 'Flags'].join(',')];
+      rr.data.forEach(function (x) { lines.push([P.name(x.s), x.s.lrn, x.s.section, x.s.sex || '', x.r.level || x.s.level, x.rp.score, x.rp.total, x.rp.pct, LBL[x.status] || '', flagTxt(x)].map(q).join(',')); });
+      rr.notYet.forEach(function (s) { lines.push([P.name(s), s.lrn, s.section, s.sex || '', s.level, '', '', '', 'Did not take', P.retestGrant(A, s) ? 'Retest allowed' : ''].map(q).join(',')); });
+      return '\ufeff' + lines.join('\r\n'); // BOM so Excel shows ñ and other letters correctly
+    };
+    return h + signatures();
+  };
   R.cards = function (o) {
     var s = S(), link = location.origin + location.pathname;
     return '<div class="cards">' + (o.list || []).map(function (x) { return '<div class="lc"><img src="' + esc(P.logo()) + '"><div><b>' + esc(P.name(x)) + '</b><div>' + esc(x.section) + ' · ' + esc(x.level) + '</div><div>LRN: <b>' + esc(x.lrn) + '</b></div><div>PIN: last 4 digits of your LRN (<b>' + esc(String(x.lrn).slice(-4)) + '</b>) unless your teacher changed it</div><div style="font-size:9px;color:#555">' + esc(s.appName) + ' App · ' + esc(link) + '</div></div></div>'; }).join('') + '</div>';
@@ -315,13 +347,15 @@
       '<div class="sig"><div><div class="n">' + esc(s.coordinator || '') + '</div><div class="t">' + esc(s.coordinatorTitle) + '</div></div><div><div class="n">' + esc(s.principal || '') + '</div><div class="t">' + esc(s.principalTitle) + '</div></div></div></div>';
   };
 
-  var TITLES = { phones: 'Phone Registration Report', itemAnalysis: 'Item Analysis', skills: 'Reading Skills Profile', intervention: 'Intervention Plan', dailySkills: 'Daily Quiz Skills', progress: 'Progress Chart', audio: 'Audio Recording Tracker', sections: 'Completion Summary', watch: 'WATCH Report', improved: 'Most Improved', points: 'Points Summary', literacy: 'Literacy Assessment Summary', releveling: 'Releveling Report', teachers: 'Teachers\' Checking Progress', certificate: 'Certificate of Recognition', cards: 'Learner Login Cards', testResults: 'Test Results' };
+  var TITLES = { relevelResults: 'Releveling Exam Results', phones: 'Phone Registration Report', itemAnalysis: 'Item Analysis', skills: 'Reading Skills Profile', intervention: 'Intervention Plan', dailySkills: 'Daily Quiz Skills', progress: 'Progress Chart', audio: 'Audio Recording Tracker', sections: 'Completion Summary', watch: 'WATCH Report', improved: 'Most Improved', points: 'Points Summary', literacy: 'Literacy Assessment Summary', releveling: 'Releveling Report', teachers: 'Teachers\' Checking Progress', certificate: 'Certificate of Recognition', cards: 'Learner Login Cards', testResults: 'Test Results' };
   P.Reports = {
     open: function (type, o) {
       o = o || {};
       if (!P.T.dash) return P.toast('Data is still loading.');
-      var tools = type === 'literacy' ? '<select class="in" style="max-width:220px;min-height:34px;padding:4px 8px" data-mode><option value="current">Current levels</option><option value="pre">Pre-test (BoSY)</option><option value="post">Post-test</option></select>' : '';
-      var ov = show(TITLES[type] || 'Report', R[type](o), tools);
+      var html = R[type](o);
+      var tools = (o.csv ? '<button class="btn sm soft" data-csv>⬇ CSV</button>' : '') + (type === 'literacy' ? '<select class="in" style="max-width:220px;min-height:34px;padding:4px 8px" data-mode><option value="current">Current levels</option><option value="pre">Pre-test (BoSY)</option><option value="post">Post-test</option></select>' : '');
+      var ov = show(TITLES[type] || 'Report', html, tools);
+      var cb = ov.querySelector('[data-csv]'); if (cb) cb.onclick = function () { P.download(o.csvName || 'report.csv', o.csv(), 'text/csv'); };
       var md = ov.querySelector('[data-mode]');
       if (md) { md.value = o.mode || 'current'; md.onchange = function () { o.mode = md.value; ov.querySelector('.sheet').innerHTML = R[type](o); }; }
     }

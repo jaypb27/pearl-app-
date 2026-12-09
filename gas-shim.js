@@ -81,6 +81,8 @@
       for (var i = 0; i < v.length; i++) { var ri = this.r - 1 + i; d[ri] = d[ri] || []; for (var j = 0; j < v[i].length; j++) d[ri][this.c - 1 + j] = v[i][j]; }
       save(); return this;
     };
+    Range.prototype.setValue = function (v) { return this.setValues([[v]]); };
+    Range.prototype.getValue = function () { return this.getValues()[0][0]; };
     Range.prototype.clearContent = function () {
       var d = load()[this.sh];
       for (var i = 0; i < this.nr; i++) { var row = d[this.r - 1 + i]; if (row) for (var j = 0; j < this.nc; j++) row[this.c - 1 + j] = ''; }

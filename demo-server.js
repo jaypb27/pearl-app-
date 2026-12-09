@@ -8,20 +8,22 @@
  * Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone
  */
 
-var APP_VERSION = '1.6.6';
+var APP_VERSION = '1.7.0';
 var CHUNK = 45000; // safe size per cell (Sheets limit is 50,000 chars)
 
 var SHEETS = {
   Settings: ['Key', 'Value'],
   Users: ['Username', 'Name', 'Role', 'Sections', 'PassHash', 'Active', 'Created', 'Email'],
-  Students: ['LRN', 'LastName', 'FirstName', 'MiddleName', 'Sex', 'Grade', 'Section', 'Level', 'PinHash', 'Active', 'LevelSince', 'Updated', 'Device', 'DeviceInfo', 'Cycle', 'CycleAt', 'Birth', 'RecQ', 'RecHash'],
+  Students: ['LRN', 'LastName', 'FirstName', 'MiddleName', 'Sex', 'Grade', 'Section', 'Level', 'PinHash', 'Active', 'LevelSince', 'Updated', 'Device', 'DeviceInfo', 'Cycle', 'CycleAt', 'Birth', 'RecQ', 'RecHash', 'Retest'],
   Lessons: ['ID', 'Level', 'Week', 'Day', 'Title', 'Kind', 'Updated', 'JSON1', 'JSON2', 'JSON3'],
   Assessments: ['ID', 'Title', 'Type', 'Open', 'Updated', 'JSON1', 'JSON2', 'JSON3', 'JSON4'],
   Daily: ['RecID', 'LRN', 'Name', 'Section', 'Level', 'Day', 'LessonID', 'Title', 'QuizScore', 'QuizTotal', 'Written', 'WordCount', 'VocabUsed', 'AudioStatus', 'AudioSec', 'AudioFileID', 'AudioLink', 'StartedAt', 'CompletedAt', 'SyncedAt', 'Device', 'DataJSON', 'AutoCheck', 'Cycle', 'Answers'],
   Results: ['RecID', 'LRN', 'Name', 'Section', 'Level', 'AssessmentID', 'Title', 'Type', 'AutoScore', 'AutoTotal', 'ManualPending', 'CompletedAt', 'SyncedAt', 'DataJSON', 'Flags'],
   Grades: ['RecID', 'Kind', 'By', 'At', 'JSON'],
   LevelHistory: ['At', 'LRN', 'Name', 'From', 'To', 'Reason', 'By'],
-  Logins: ['At', 'LRN', 'Name', 'Device', 'Event', 'Detail', 'DeviceInfo', 'Verified']
+  Logins: ['At', 'LRN', 'Name', 'Device', 'Event', 'Detail', 'DeviceInfo', 'Verified'],
+  Messages: ['ID', 'At', 'From', 'FromName', 'To', 'ToLabel', 'Text', 'ReplyTo', 'Kind', 'Deleted'],
+  MsgReads: ['MsgID', 'Who', 'At']
 };
 
 /* ------------------------------------------------------------------ */
@@ -49,7 +51,8 @@ function handle_(req) {
     ensureSheets_();
     var a = req.action;
     var pub = { info: info_, setup: setup_, login: login_, pull: pull_, submitDaily: submitDaily_, submitResult: submitResult_, myProgress: myProgress_, changePin: changePin_, board: board_, bindDevice: bindDevice_, logEvents: logEvents_,
-      forgotStart: forgotStart_, forgotFinish: forgotFinish_, pinRecoveryInfo: pinRecoveryInfo_, pinRecover: pinRecover_, setRecovery: setRecovery_ };
+      forgotStart: forgotStart_, forgotFinish: forgotFinish_, pinRecoveryInfo: pinRecoveryInfo_, pinRecover: pinRecover_, setRecovery: setRecovery_,
+      myMessages: myMessages_, replyMessage: replyMessage_ };
     if (pub[a] && !req.sy) return pub[a](req);
     var user = auth_(req.token);
     if (!user) return { ok: false, error: 'Your session expired. Please log in again.', auth: false };
@@ -67,7 +70,8 @@ function handle_(req) {
       saveAssessment: saveAssessment_, deleteAssessment: deleteAssessment_,
       saveUser: saveUser_, deleteUser: deleteUser_, changePassword: changePassword_,
       resetDevices: resetDevices_, security: security_, setShared: setShared_, teacherStats: teacherStats_, closeYear: closeYear_,
-      testAnalysis: testAnalysis_, resetRecovery: resetRecovery_, setMyEmail: setMyEmail_, changeLrn: changeLrn_
+      testAnalysis: testAnalysis_, resetRecovery: resetRecovery_, setMyEmail: setMyEmail_, changeLrn: changeLrn_,
+      allowRetest: allowRetest_, sendMessage: sendMessage_, messages: messages_, readMessagesT: readMessagesT_, deleteMessage: deleteMessage_
     };
     if (!t[a]) return { ok: false, error: 'Unknown action: ' + a };
     var admOnly = { saveSettings: 1, saveUser: 1, deleteUser: 1, deleteLessons: 1, closeYear: 1 };
@@ -170,7 +174,7 @@ function defaultPin_(lrn) { var s = String(lrn).replace(/\D/g, ''); return s.sli
 function stamp_(k) { var v = String(Date.now()); props_().setProperty('STAMP_' + k, v); return v; }
 function stamps_() {
   var p = props_(), o = {};
-  ['settings', 'students', 'lessons', 'assessments', 'users'].forEach(function (k) { o[k] = p.getProperty('STAMP_' + k) || '0'; });
+  ['settings', 'students', 'lessons', 'assessments', 'users', 'messages'].forEach(function (k) { o[k] = p.getProperty('STAMP_' + k) || '0'; });
   return o;
 }
 
@@ -213,8 +217,10 @@ function canSee_(user, section) {
 }
 
 function stuObj_(r) {
-  return { lrn: String(r[0]), last: r[1], first: r[2], middle: r[3], sex: r[4], grade: String(r[5]), section: r[6], level: r[7], pin: r[8], active: !(r[9] === false || String(r[9]) === 'false'), levelSince: r[10], device: String(r[12] || ''), deviceInfo: r[13] || '', cycle: Number(r[14]) || 0, cycleAt: r[15] || '', birth: normDate_(r[16]), recQ: r[17] || '', recSet: !!r[18] };
+  return { lrn: String(r[0]), last: r[1], first: r[2], middle: r[3], sex: r[4], grade: String(r[5]), section: r[6], level: r[7], pin: r[8], active: !(r[9] === false || String(r[9]) === 'false'), levelSince: r[10], device: String(r[12] || ''), deviceInfo: r[13] || '', cycle: Number(r[14]) || 0, cycleAt: r[15] || '', birth: normDate_(r[16]), recQ: r[17] || '', recSet: !!r[18], retest: parseJson_(r[19], {}) };
 }
+function parseJson_(v, d) { try { return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+function isVoided_(r) { return /(^|,)voided(,|$)/.test(String(r[14] || '')); }
 function studentMap_() {
   var m = {};
   rows_('Students').forEach(function (r) { if (r[0] !== '') m[String(r[0])] = stuObj_(r); });
@@ -392,6 +398,8 @@ function submitResultIn_(req, late) {
 
 function testWin_(A, s) { // v1.6.5: the learner's own section may have its own opening/closing time
   if (!A) return {};
+  var g = s && s.retest && s.retest[A.id]; // v1.7: a retest allowed by the teacher, open until its own deadline
+  if (g && g.until) return { opensIso: g.at || '', closesIso: g.until };
   var w = A.secWin && s && A.secWin[s.section];
   if (w && (w.opensIso || w.closesIso)) return { opensIso: w.opensIso || '', closesIso: w.closesIso || '' };
   return { opensIso: A.opensIso || '', closesIso: A.closesIso || '' };
@@ -446,6 +454,7 @@ function resultsSummary_(filterFn) {
   var seen = {}, out = [], g = gradesMap_();
   rows_('Results').forEach(function (r) {
     if (!r[0] || seen[r[0]]) return; seen[r[0]] = 1;
+    if (isVoided_(r)) return; // set aside by a teacher (retest)
     if (filterFn && !filterFn(r)) return;
     var gr = g[r[0]];
     out.push([r[0], String(r[1]), r[4], r[5], r[7], r[8], r[9], r[10], r[11], r[3], gr ? gr.g : null, gr ? gr.firstBy : '', gr ? gr.firstAt : '', r[14] || '']);
@@ -468,9 +477,131 @@ function myProgress_(req) {
   var g = gradesMap_(), seen = {};
   var daily = rows_('Daily').filter(function (r) { return String(r[1]) === s.lrn && (Number(r[23]) || 0) === s.cycle; }).filter(function (r) { var k = r[6]; if (seen[k]) return false; seen[k] = 1; return true; })
     .map(function (r) { var d = {}; try { d = JSON.parse(r[21]); } catch (e) { } return { id: r[0], lessonId: r[6], level: r[4], day: r[5], score: r[8], total: r[9], audioStatus: r[13], audioSec: r[14], completedAt: r[18], syncedAt: r[19], written: d.written, quiz: d.quiz, feedback: g[r[0]] ? g[r[0]].g : null }; });
-  var res = rows_('Results').filter(function (r) { return String(r[1]) === s.lrn; })
+  var res = rows_('Results').filter(function (r) { return String(r[1]) === s.lrn && !isVoided_(r); })
     .map(function (r) { return { id: r[0], assessmentId: r[5], autoScore: r[8], autoTotal: r[9], manualPending: r[10], completedAt: r[11], grade: g[r[0]] ? g[r[0]].g : null }; });
-  return { ok: true, daily: daily, results: res, student: { level: s.level, section: s.section, cycle: s.cycle } };
+  return { ok: true, daily: daily, results: res, student: { level: s.level, section: s.section, cycle: s.cycle, retest: s.retest } };
+}
+
+
+/* ------------------------------------------------------------------ */
+/* v1.7 Retest: set a result aside so the learner can take the test again */
+/* ------------------------------------------------------------------ */
+function allowRetest_(req, user) {
+  var A = assessmentById_(req.assessmentId);
+  if (!A) return { ok: false, error: 'Test not found.' };
+  var want = {}; (req.lrns || []).forEach(function (l) { want[String(l)] = 1; });
+  var at = now_(), until = String(req.until || ''), reason = String(req.reason || '').slice(0, 200);
+  return withLock_(function () {
+    var sm = studentMap_(), done = [], reverted = 0;
+    // 1) the current attempt is kept in the sheet but marked "voided" (it no longer counts)
+    var sh = sheet_('Results'), rows = rows_('Results');
+    rows.forEach(function (r, i) {
+      var l = String(r[1]); if (!want[l] || r[5] !== A.id || isVoided_(r)) return;
+      var s = sm[l]; if (!s || !canSee_(user, s.section)) return;
+      sh.getRange(i + 2, 15).setValue(r[14] ? r[14] + ',voided' : 'voided');
+      var d = parseJson_(r[13], {}); d.voided = { at: at, by: user.name, reason: reason }; sh.getRange(i + 2, 14).setValue(JSON.stringify(d));
+    });
+    // 2) the learner gets a retest grant (synced to the phone with the learner list)
+    var srows = rows_('Students');
+    srows.forEach(function (r) {
+      var l = String(r[0]); if (!want[l] || !canSee_(user, r[6])) return;
+      var g = parseJson_(r[19], {}); g[A.id] = { at: at, until: until, by: user.name, reason: reason }; r[19] = JSON.stringify(g); r[11] = at;
+      // a releveling pass that already moved the learner up is undone, so the retest decides again
+      if (A.type === 'releveling' && req.revert && A.fromLevel && A.toLevel && r[7] === A.toLevel) {
+        append_('LevelHistory', [at, l, fullName_({ last: r[1], first: r[2], middle: r[3] }), r[7], A.fromLevel, 'Retest of ' + A.title + ' allowed — back to ' + A.fromLevel + ' until the retest', user.name]);
+        r[7] = A.fromLevel; r[10] = at; reverted++;
+      }
+      done.push(l);
+    });
+    writeAll_('Students', srows);
+    // 3) the learner is told in the app
+    if (done.length && req.notify !== false) {
+      var txt = 'You may take “' + A.title + '” again.' + (until ? ' Please finish it before ' + String(req.untilLabel || until).slice(0, 60) + '.' : '') + (reason ? ' Note from your teacher: ' + reason : '');
+      append_('Messages', ['M' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at, 'u:' + user.username, user.name, JSON.stringify({ lrns: done }), done.length === 1 ? fullName_(sm[done[0]]) : done.length + ' learners', txt, '', 'retest', '']);
+      stamp_('messages');
+    }
+    return { ok: true, count: done.length, reverted: reverted, stamp: stamp_('students') };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* v1.7 Messages: teacher -> learners (one, several, a section, a level, all) and replies */
+/* ------------------------------------------------------------------ */
+function msgTo_(to) { return typeof to === 'string' ? parseJson_(to, {}) : (to || {}); }
+function msgForLearner_(to, s) {
+  to = msgTo_(to);
+  if ((to.lrns || []).indexOf(s.lrn) >= 0) return true;
+  if (!(to.all || (to.secs || []).indexOf(s.section) >= 0)) return false;
+  if ((to.levels || []).length && to.levels.indexOf(s.level) < 0) return false;
+  return true;
+}
+function msgRow_(r) { return { id: r[0], at: r[1], from: r[2], fromName: r[3], to: msgTo_(r[4]), toLabel: r[5], text: r[6], replyTo: r[7] || '', kind: r[8] || '', deleted: !!r[9] }; }
+function newMsgId_() { return 'M' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function sendMessage_(req, user) {
+  var text = String(req.text || '').trim().slice(0, 2000);
+  if (!text) return { ok: false, error: 'Please type a message.' };
+  var to = msgTo_(req.to), sm = studentMap_();
+  var clean = { lrns: [], secs: [], levels: (to.levels || []).filter(function (l) { return ['Beginner', 'Intermediate', 'Advanced'].indexOf(l) >= 0; }) };
+  (to.lrns || []).forEach(function (l) { var s = sm[String(l)]; if (s && canSee_(user, s.section)) clean.lrns.push(s.lrn); });
+  (to.secs || []).forEach(function (x) { if (canSee_(user, x)) clean.secs.push(String(x)); });
+  if (to.all) { if (user.role === 'admin') clean.all = true; else clean.secs = String(user.sections || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
+  if (!clean.lrns.length && !clean.secs.length && !clean.all) return { ok: false, error: 'Choose who will receive the message (only learners in your sections).' };
+  var row = [newMsgId_(), now_(), 'u:' + user.username, user.name, JSON.stringify(clean), String(req.toLabel || '').slice(0, 120), text, String(req.replyTo || ''), String(req.kind || ''), ''];
+  append_('Messages', row);
+  stamp_('messages');
+  return { ok: true, message: msgRow_(row) };
+}
+function messages_(req, user) { // the teacher's sent messages + learners' replies to them, with "seen" counts
+  var me = 'u:' + user.username, adm = user.role === 'admin', sm = studentMap_();
+  var all = rows_('Messages').filter(function (r) { return r[0] && !r[9]; }).map(msgRow_);
+  var mine = {}; all.forEach(function (m) { if (m.from === me || (adm && m.from.indexOf('u:') === 0)) mine[m.id] = 1; });
+  var out = all.filter(function (m) {
+    if (mine[m.id]) return true;
+    if (m.from.indexOf('lrn:') === 0) { var s = sm[m.from.slice(4)]; return s && ((m.to.users || []).indexOf(user.username) >= 0 || adm || canSee_(user, s.section)) && (mine[m.replyTo] || adm || canSee_(user, s.section)); }
+    return false;
+  });
+  var reads = {}; rows_('MsgReads').forEach(function (r) { (reads[r[0]] = reads[r[0]] || {})[String(r[1])] = r[2]; });
+  out.forEach(function (m) { var rd = reads[m.id] || {}; m.seenBy = Object.keys(rd).filter(function (k) { return k.indexOf('u:') !== 0; }); m.seenByMe = !!rd[me]; });
+  return { ok: true, messages: out.slice(-600), stamp: stamps_().messages || '' };
+}
+function readMessagesT_(req, user) { return markRead_(req.ids, 'u:' + user.username); }
+function markRead_(ids, who) {
+  ids = (ids || []).map(String).filter(Boolean); if (!ids.length) return { ok: true };
+  return withLock_(function () {
+    var have = {}; rows_('MsgReads').forEach(function (r) { if (String(r[1]) === who) have[r[0]] = 1; });
+    var add = ids.filter(function (id) { return !have[id]; }).map(function (id) { return [id, who, now_()]; });
+    if (add.length) { var sh = sheet_('MsgReads'); sh.getRange(sh.getLastRow() + 1, 1, add.length, 3).setValues(add); }
+    return { ok: true, added: add.length };
+  });
+}
+function deleteMessage_(req, user) {
+  return withLock_(function () {
+    var sh = sheet_('Messages'), rows = rows_('Messages'), n = 0;
+    rows.forEach(function (r, i) { if (r[0] === req.id && (r[2] === 'u:' + user.username || user.role === 'admin')) { sh.getRange(i + 2, 10).setValue(now_()); n++; } });
+    stamp_('messages');
+    return { ok: true, count: n };
+  });
+}
+function myMessages_(req) { // learner: messages for me + my replies; marks the ones I opened as seen
+  var s = checkStudent_(req.lrn, req.pinHash), me = 'lrn:' + s.lrn;
+  if (req.read && req.read.length) markRead_(req.read, s.lrn);
+  var all = rows_('Messages').filter(function (r) { return r[0] && !r[9]; }).map(msgRow_);
+  var mine = all.filter(function (m) { return m.from === me || (m.from.indexOf('u:') === 0 && msgForLearner_(m.to, s)); });
+  var seen = {}; rows_('MsgReads').forEach(function (r) { if (String(r[1]) === s.lrn) seen[r[0]] = 1; });
+  mine.forEach(function (m) { m.seen = !!seen[m.id]; delete m.to; });
+  return { ok: true, messages: mine.slice(-200), retest: s.retest };
+}
+function replyMessage_(req) {
+  var s = checkStudent_(req.lrn, req.pinHash), text = String(req.text || '').trim().slice(0, 1000);
+  if (!text) return { ok: false, error: 'Please type your reply.' };
+  if (req.id && hasId_('Messages', req.id)) return { ok: true, duplicate: true };
+  var orig = rows_('Messages').filter(function (r) { return r[0] === req.replyTo; })[0];
+  if (!orig || !msgForLearner_(orig[4], s)) return { ok: false, error: 'That message was not found.' };
+  var row = [req.id || newMsgId_(), now_(), 'lrn:' + s.lrn, fullName_(s), JSON.stringify({ users: [String(orig[2]).replace(/^u:/, '')] }), orig[3], text, req.replyTo, 'reply', ''];
+  append_('Messages', row);
+  stamp_('messages');
+  var m = msgRow_(row); delete m.to;
+  return { ok: true, message: m };
 }
 
 /* ------------------------------------------------------------------ */
@@ -492,7 +623,7 @@ function closeYear_(req, user) {
       file.moveTo(folder);
     } catch (e) { }
     // 2) verify the copy before clearing anything
-    var keep = ['Students', 'Daily', 'Results', 'Grades', 'LevelHistory', 'Logins', 'Lessons', 'Assessments', 'Users', 'Settings'];
+    var keep = ['Students', 'Daily', 'Results', 'Grades', 'LevelHistory', 'Logins', 'Lessons', 'Assessments', 'Users', 'Settings', 'Messages', 'MsgReads'];
     keep.forEach(function (n) {
       var a = ss.getSheetByName(n), b = copy.getSheetByName(n);
       if (a && (!b || b.getLastRow() !== a.getLastRow())) throw new Error('Archive check failed for "' + n + '". Nothing was cleared. Please try again.');
@@ -500,10 +631,10 @@ function closeYear_(req, user) {
     var learners = Math.max(0, ss.getSheetByName('Students').getLastRow() - 1), subs = Math.max(0, ss.getSheetByName('Daily').getLastRow() - 1);
     var arc = { sy: oldSy, syId: String(cur.syId || ''), id: copy.getId(), url: copy.getUrl(), closedAt: now_(), by: user.name, learners: learners, submissions: subs, tests: Math.max(0, ss.getSheetByName('Results').getLastRow() - 1) };
     // 3) start the new year
-    ['Daily', 'Results', 'Grades', 'LevelHistory', 'Logins'].forEach(function (n) { writeAll_(n, []); });
+    ['Daily', 'Results', 'Grades', 'LevelHistory', 'Logins', 'Messages', 'MsgReads'].forEach(function (n) { writeAll_(n, []); });
     var studs = rows_('Students').filter(function (r) { return r[0] !== ''; }), kept = 0;
     if (req.keep === 'g11') {
-      studs = studs.filter(function (r) { return /^11/.test(String(r[5])); }).map(function (r) { r[5] = '12'; r[6] = ''; r[10] = now_(); r[11] = now_(); r[14] = 0; r[15] = ''; return r; });
+      studs = studs.filter(function (r) { return /^11/.test(String(r[5])); }).map(function (r) { r[5] = '12'; r[6] = ''; r[10] = now_(); r[11] = now_(); r[14] = 0; r[15] = ''; r[19] = ''; return r; });
       kept = studs.length;
     } else if (req.keep === 'all') { studs.forEach(function (r) { r[14] = 0; r[15] = ''; }); kept = studs.length; }
     else studs = [];
@@ -640,7 +771,7 @@ function studentDetail_(req, user) {
       return { id: r[0], lessonId: r[6], level: r[4], day: r[5], title: r[7], score: r[8], total: r[9], words: r[11], vocabUsed: r[12], audioStatus: r[13], audioSec: r[14], audioId: r[15], audioUrl: r[16], completedAt: r[18], syncedAt: r[19], data: d, grade: g[r[0]] || null, similar: similar, cycle: Number(r[23]) || 0 };
     });
   var results = rows_('Results').filter(function (r) { return String(r[1]) === s.lrn; })
-    .map(function (r) { var d = {}; try { d = JSON.parse(r[13]); } catch (e) { } return { id: r[0], assessmentId: r[5], title: r[6], type: r[7], level: r[4], autoScore: r[8], autoTotal: r[9], manualPending: r[10], completedAt: r[11], data: d, grade: g[r[0]] || null }; });
+    .map(function (r) { var d = {}; try { d = JSON.parse(r[13]); } catch (e) { } return { id: r[0], assessmentId: r[5], title: r[6], type: r[7], level: r[4], autoScore: r[8], autoTotal: r[9], manualPending: r[10], completedAt: r[11], data: d, grade: g[r[0]] || null, voided: isVoided_(r), flags: r[14] || '' }; });
   var hist = rows_('LevelHistory').filter(function (r) { return String(r[1]) === s.lrn; }).map(function (r) { return { at: r[0], from: r[3], to: r[4], reason: r[5], by: r[6] }; });
   delete s.pin;
   var logins = rows_('Logins').filter(function (r) { return String(r[1]) === s.lrn; }).slice(-60).map(function (r) { return { at: r[0], device: r[3], event: r[4], detail: r[5], info: r[6] }; });
@@ -1037,7 +1168,7 @@ function changeLrn_(req, user) {
     writeAll_('Students', rows);
     // move every record of this learner to the new LRN (column B of these sheets)
     var moved = 0;
-    ['Daily', 'Results', 'LevelHistory', 'Logins'].forEach(function (name) {
+    ['Daily', 'Results', 'LevelHistory', 'Logins', 'MsgReads'].forEach(function (name) {
       var sh = sheet_(name), n = sh.getLastRow(); if (n < 2) return;
       var rg = sh.getRange(2, 2, n - 1, 1), v = rg.getValues(), ch = false;
       v.forEach(function (x) { if (String(x[0]) === from) { x[0] = to; ch = true; moved++; } });

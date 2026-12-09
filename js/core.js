@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.6.6';
+  P.VERSION = '1.7.0';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -177,7 +177,11 @@
     sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a3 3 0 0 1 0 6M18.5 6.5a7 7 0 0 1 0 11"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
-    alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>'
+    alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    send: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'
   };
   P.icon = function (name, size, extra) {
     var s = size || 20;
@@ -302,7 +306,9 @@
       // only remember stamps for collections we actually received (users only for admins)
       var st = Object.assign({}, s.stamps);
       ['settings', 'students', 'lessons', 'assessments', 'users'].forEach(function (k) { if (res[k] !== undefined || st[k] === res.stamps[k]) st[k] = res.stamps[k]; });
+      st.messages = res.stamps.messages;
       s.stamps = st; jobs.push(P.kvSet('stamps', st));
+      if (P.Msg && res.stamps.messages) setTimeout(function () { P.Msg.onStamp(res.stamps.messages); }, 50); // v1.7: new messages
     }
     s.lastSync = new Date().toISOString(); jobs.push(P.kvSet('lastSync', s.lastSync));
     if (res.now) { var off = new Date(res.now).getTime() - Date.now(); s.clockOffset = Math.abs(off) > 120000 ? off : 0; jobs.push(P.kvSet('clockOffset', s.clockOffset)); }
@@ -512,12 +518,16 @@
   /* v1.6.5: a test may open and close at a different time for each class section.
      A section with no time of its own uses the test's main opening/closing time. */
   P.testWin = function (A, st) {
+    var g = P.retestGrant(A, st); // v1.7: a retest the teacher allowed, with its own deadline
+    if (g && g.until) return { opensIso: g.at || '', closesIso: g.until, own: true, retest: true };
     var w = st && A && A.secWin && A.secWin[st.section];
     if (w && (w.opensIso || w.closesIso)) return { opensIso: w.opensIso || '', closesIso: w.closesIso || '', own: true };
     return { opensIso: (A && A.opensIso) || '', closesIso: (A && A.closesIso) || '', own: false };
   };
+  P.retestGrant = function (A, st) { return (A && st && st.retest && st.retest[A.id]) || null; };
   P.testState = function (A, when, st) {
-    if (!A || !A.open) return 'off';
+    var g = P.retestGrant(A, st);
+    if (!A || (!A.open && !(g && g.until))) return 'off';
     var t = (when || P.now()).toISOString(), w = P.testWin(A, st);
     if (w.opensIso && t < w.opensIso) return 'soon';
     if (w.closesIso && t > w.closesIso) return 'ended';

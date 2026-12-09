@@ -58,8 +58,8 @@
     shell();
     P.loadDash().then(function () { if (P.$('#t-body')) body(); });
   };
-  var TABS = [['dash', 'chart', 'Dashboard'], ['progress', 'calendar', 'Progress Chart'], ['checking', 'check', 'Checking'], ['students', 'users', 'Learners'], ['tests', 'clipboard', 'Tests'], ['materials', 'book', 'Materials'], ['reports', 'printer', 'Reports'], ['teachers', 'award', 'Teachers'], ['security', 'shield', 'Security'], ['settings', 'settings', 'Settings']];
-  var TITLES = { dash: 'Dashboard', progress: 'Progress Chart', checking: 'Checking', students: 'Learners', tests: 'Tests & Assessments', materials: 'Learning Materials', reports: 'Reports', security: 'Security & Devices', teachers: 'Teachers & Recognition', settings: 'Settings' };
+  var TABS = [['dash', 'chart', 'Dashboard'], ['progress', 'calendar', 'Progress Chart'], ['checking', 'check', 'Checking'], ['messages', 'chat', 'Messages'], ['students', 'users', 'Learners'], ['tests', 'clipboard', 'Tests'], ['materials', 'book', 'Materials'], ['reports', 'printer', 'Reports'], ['teachers', 'award', 'Teachers'], ['security', 'shield', 'Security'], ['settings', 'settings', 'Settings']];
+  var TITLES = { dash: 'Dashboard', progress: 'Progress Chart', checking: 'Checking', messages: 'Messages', students: 'Learners', tests: 'Tests & Assessments', materials: 'Learning Materials', reports: 'Reports', security: 'Security & Devices', teachers: 'Teachers & Recognition', settings: 'Settings' };
   function shell() {
     var u = user();
     P.$('#app').innerHTML = P.topbar('<button class="icon-btn" data-refresh title="Refresh data">' + P.icon('refresh', 20) + '</button><button class="icon-btn" data-out title="Log out">' + P.icon('logout', 20) + '</button>') +
@@ -68,6 +68,7 @@
       '<main class="t-main">' + (P.state.viewSy ? '<div class="arch-bar">' + P.icon('book', 18) + '<span class="grow">Viewing <b>SY ' + esc(P.state.settings.schoolYear) + '</b> (archived). You can view, print reports and finish checking, but not change records.</span><button class="btn sm" data-exit-year>Back to current year</button></div>' : '') + '<div class="wrap"><div class="page-h"><h2 id="t-title">' + esc(TITLES[T.tab] || '') + '</h2></div><div id="t-body"><div class="empty">Loading…</div></div></div>' + P.credit() + '</main></div>';
     P.$$('.side [data-tab]').forEach(function (b) { b.onclick = function () { T.tab = b.dataset.tab; P.$$('.side [data-tab]').forEach(function (x) { x.classList.toggle('on', x === b); }); P.$('#t-title').textContent = TITLES[T.tab] || ''; body(); window.scrollTo(0, 0); }; });
     P.$('[data-out]').onclick = function () { exitYear(true); P.logout(); };
+    if (!P.state.viewSy) loadMsgs().catch(function () { msgBadge(); });
     var yp = P.$('[data-year]'); if (yp) yp.onchange = function () { if (yp.value === 'current') exitYear(); else enterYear(yp.value); };
     var ex = P.$('[data-exit-year]'); if (ex) ex.onclick = function () { exitYear(); };
     P.$('[data-refresh]').onclick = function (e) { var b = e.currentTarget; b.classList.add('spin'); P.sync({ silent: true }).then(function () { return P.loadDash(true); }).then(function () { b.classList.remove('spin'); body(); P.toast('Data refreshed', 'ok'); }); };
@@ -133,8 +134,8 @@
   }
 
   function body() {
-    if (!T.dash && ['settings', 'teachers', 'security', 'materials'].indexOf(T.tab) < 0) { var el = P.$('#t-body'); if (el) el.innerHTML = '<div class="empty">Loading…</div>'; P.loadDash(true).then(function () { if (T.dash) body(); }); return; }
-    var fn = { dash: tDash, progress: tProgress, checking: tChecking, security: tSecurity, teachers: tTeachers, students: tStudents, tests: tTests, materials: tMaterials, reports: tReports, settings: tSettings }[T.tab];
+    if (!T.dash && ['settings', 'teachers', 'security', 'materials', 'messages'].indexOf(T.tab) < 0) { var el = P.$('#t-body'); if (el) el.innerHTML = '<div class="empty">Loading…</div>'; P.loadDash(true).then(function () { if (T.dash) body(); }); return; }
+    var fn = { dash: tDash, progress: tProgress, checking: tChecking, security: tSecurity, teachers: tTeachers, students: tStudents, tests: tTests, materials: tMaterials, reports: tReports, settings: tSettings, messages: tMessages }[T.tab];
     try { fn(P.$('#t-body')); } catch (e) { console.error(e); P.$('#t-body').innerHTML = '<div class="card">Error: ' + esc(e.message) + '</div>'; }
   }
   P.tBody = body;
@@ -881,21 +882,47 @@
     P.toast('Loading results…');
     P.api('testAnalysis', { ids: [A.id] }).then(function (r) { resultsView2(A, r.rows); }, function () { resultsView2(A, null); });
   }
-  function resultsView2(A, arows) {
+  /* v1.7: one place that turns a test's results into rows (used by the results window and the releveling report) */
+  function resultRows(A, arows, section) {
     var sm = {}; P.state.students.forEach(function (s) { sm[s.lrn] = s; });
     var det = {}; (arows || []).forEach(function (x) { det[x.id] = P.Analysis.learner(x, A); });
-    var rows = (T.dash.results || []).filter(function (r) { return r.assessmentId === A.id && sm[r.lrn] && (!T.f.section || sm[r.lrn].section === T.f.section); });
+    var rows = (T.dash.results || []).filter(function (r) { return r.assessmentId === A.id && sm[r.lrn] && (!section || sm[r.lrn].section === section); });
     var pass = Number(A.passPct) || 75;
     var data = P.sortBy(rows.map(function (r) { var s = sm[r.lrn], rp = P.resultPct(r, A), d = det[r.id]; if (d && A.scoreSecs && A.scoreSecs.length) { rp = Object.assign({}, rp, { score: d.score, total: d.total, pct: d.pct, scorePending: d.pending > 0 }); } else rp.scorePending = rp.pendingManual; return { r: r, s: s, rp: rp, ip: P.interp(rp.pct), passed: rp.pct >= pass }; }), function (o) { return (o.s.section || '') + P.name(o.s); });
-    var vis = visibleStudents().filter(function (s) { return s.active !== false && P.forLearner(A, s); });
+    var vis = visibleStudents().filter(function (s) { return s.active !== false && (!section || s.section === section) && (P.forLearner(A, s) || P.retestGrant(A, s)); });
+    if (A.type === 'releveling' && A.fromLevel) vis = vis.filter(function (s) { return s.level === A.fromLevel || P.retestGrant(A, s); });
     var notYet = vis.filter(function (s) { return !rows.some(function (r) { return r.lrn === s.lrn; }); });
+    return { data: data, notYet: notYet, pass: pass };
+  }
+  P.resultRows = resultRows;
+  /* releveling: who moves up, who stays, who has not taken */
+  function relevelStats(A, rr) {
+    var li = function (l) { return P.LEVELS.indexOf(l); };
+    var st = { eligible: rr.data.length + rr.notYet.length, took: rr.data.length, passed: 0, moved: 0, toMove: 0, below: 0, restarted: 0, pending: 0, notYet: rr.notYet.length };
+    rr.data.forEach(function (o) {
+      if (o.rp.scorePending) { o.status = 'pending'; st.pending++; return; }
+      if (o.passed) { st.passed++; if (A.toLevel && li(o.s.level) >= li(A.toLevel)) { o.status = 'moved'; st.moved++; } else { o.status = 'toMove'; st.toMove++; } return; }
+      st.below++;
+      if (o.s.cycleAt && String(o.s.cycleAt) > String(o.r.completedAt)) { o.status = 'restarted'; st.restarted++; } else o.status = 'below';
+    });
+    var checked = st.took - st.pending;
+    st.tookPct = P.pct(st.took, st.eligible); st.passPct = P.pct(st.passed, checked); st.movedPct = P.pct(st.moved + st.toMove, st.eligible); st.notYetPct = P.pct(st.notYet, st.eligible);
+    return st;
+  }
+  P.relevelStats = relevelStats;
+  function resultsView2(A, arows) {
+    var rr = resultRows(A, arows, T.f.section), data = rr.data, notYet = rr.notYet, pass = rr.pass;
+    var RS = A.type === 'releveling' ? relevelStats(A, rr) : null;
+    var flagged = data.filter(function (o) { return /left-app|exit-tries|auto-submitted|reopened/.test(o.r.flags || ''); });
     var h = '<div class="row" style="margin-bottom:10px"><span class="chip gray">' + esc(TYPE_LBL[A.type]) + '</span><span class="small">' + data.length + ' submitted · ' + notYet.length + ' not yet · passing ' + pass + '%</span><span class="grow"></span>' +
       (A.type === 'releveling' ? '<button class="btn ok sm" id="promote">⬆ Apply results: promote passers, restart others from Day 1</button>' : '') +
       (A.type === 'pre' ? '<button class="btn ok sm" id="place">🎯 Apply level placement</button>' : '') + '<button class="btn soft sm" id="prt">🖨 Print</button></div>' +
+      (RS ? '<div class="rl-stats">' + [['Eligible', RS.eligible, ''], ['Took the exam', RS.took, RS.tookPct + '%'], ['Passed', RS.passed, RS.passPct + '% of those checked'], ['Move up to ' + esc(A.toLevel || 'next level'), RS.moved + RS.toMove, RS.movedPct + '% of eligible' + (RS.toMove ? ' · ' + RS.toMove + ' not applied yet' : '')], ['Did not pass', RS.below, RS.restarted ? RS.restarted + ' restarted Day 1' : ''], ['Not taken', RS.notYet, RS.notYetPct + '%']].map(function (x) { return '<div><b>' + x[1] + '</b><span>' + x[0] + '</span><i>' + x[2] + '</i></div>'; }).join('') + '</div>' : '') +
+      '<div class="row" style="margin-bottom:10px">' + (RS ? '<button class="btn sm" id="rlr">🎓 Releveling report</button>' : '') + (data.length && !P.state.viewSy ? '<button class="btn sm soft" id="rtb">↺ Allow a retest…' + (flagged.length ? ' <span class="chip warn" style="margin-left:4px">' + flagged.length + ' left the app</span>' : '') + '</button>' : '') + (notYet.length && !P.state.viewSy ? '<button class="btn sm soft" id="rmd">✉ Remind those who have not taken it (' + notYet.length + ')</button>' : '') + '</div>' +
       '<div class="row" style="margin-bottom:10px"><button class="btn sm" id="ia" ' + (arows ? '' : 'disabled title="Needs internet"') + '>📊 Item analysis</button><button class="btn sm" id="skp" ' + (arows ? '' : 'disabled') + '>🧠 Reading skills profile</button><button class="btn sm" id="ivp" ' + (arows ? '' : 'disabled') + '>🩹 Intervention plan</button><span class="tiny muted">Percentage Score = correct ÷ ' + P.sum(P.scoreItems(A).map(function (i) { return Number(i.pts) || 1; })) + ' × 100 · Interpretation: ' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL standard') + '</span></div>';
     h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Learner</th><th>Section</th><th>Level</th><th class="c">Auto</th><th class="c">Score</th><th class="c">%</th><th>Comprehension level</th><th class="c">Status</th><th></th></tr></thead><tbody>' +
-      data.map(function (o) { return '<tr><td><span class="name" data-stu="' + esc(o.s.lrn) + '">' + esc(P.name(o.s)) + '</span></td><td>' + esc(o.s.section) + '</td><td>' + P.lvChip(o.r.level || o.s.level) + '</td><td class="c">' + esc(o.r.autoScore) + '/' + esc(o.r.autoTotal) + '</td><td class="c">' + o.rp.score + '/' + o.rp.total + '</td><td class="c"><b>' + o.rp.pct + '%</b></td><td><b class="small">' + esc(o.ip.name) + '</b></td><td class="c">' + (o.rp.pendingManual ? '<span class="chip warn">to check</span>' : o.passed ? '<span class="chip ok">Passed</span>' : '<span class="chip bad">Below</span>') + String(o.r.flags || '').split(',').filter(Boolean).map(flagChip).join('') + '</td><td><button class="btn xs soft" data-chk="' + esc(o.r.id) + '">Check</button></td></tr>'; }).join('') +
-      '</tbody></table></div>' + (notYet.length ? '<details style="margin-top:10px"><summary class="small">Not yet taken (' + notYet.length + ')</summary><p class="small">' + notYet.map(function (s) { return esc(P.name(s)) + ' (' + esc(s.section) + ')'; }).join('; ') + '</p></details>' : '');
+      data.map(function (o) { return '<tr><td><span class="name" data-stu="' + esc(o.s.lrn) + '">' + esc(P.name(o.s)) + '</span></td><td>' + esc(o.s.section) + '</td><td>' + P.lvChip(o.r.level || o.s.level) + '</td><td class="c">' + esc(o.r.autoScore) + '/' + esc(o.r.autoTotal) + '</td><td class="c">' + o.rp.score + '/' + o.rp.total + '</td><td class="c"><b>' + o.rp.pct + '%</b></td><td><b class="small">' + esc(o.ip.name) + '</b></td><td class="c">' + (o.rp.pendingManual ? '<span class="chip warn">to check</span>' : o.passed ? '<span class="chip ok">Passed</span>' : '<span class="chip bad">Below</span>') + String(o.r.flags || '').split(',').filter(Boolean).map(flagChip).join('') + '</td><td style="white-space:nowrap"><button class="btn xs soft" data-chk="' + esc(o.r.id) + '">Check</button> <button class="btn xs ghost" data-rt="' + esc(o.s.lrn) + '" title="Allow a retest" aria-label="Allow a retest">' + P.icon('undo', 14) + '</button> <button class="btn xs ghost" data-mg="' + esc(o.s.lrn) + '" title="Send a message" aria-label="Send a message">' + P.icon('chat', 14) + '</button></td></tr>'; }).join('') +
+      '</tbody></table></div>' + (notYet.length ? '<details style="margin-top:10px"><summary class="small">Not yet taken (' + notYet.length + ')</summary><p class="small">' + notYet.map(function (s) { return esc(P.name(s)) + ' (' + esc(s.section) + ')' + (P.retestGrant(A, s) ? ' <span class="chip ok">retest allowed</span>' : ''); }).join('; ') + '</p></details>' : '');
     var m = P.modal('Results: ' + esc(A.title), h, { wide: true });
     bindStu(m);
     P.$$('[data-chk]', m).forEach(function (b) {
@@ -927,11 +954,165 @@
       });
     };
     P.$('#prt', m).onclick = function () { P.Reports.open('testResults', { A: A, data: data }); };
+    var reopen = function () { m.close(); P.pull().catch(function () { }).then(function () { return P.loadDash(true); }).then(function () { resultsView(A); }); };
+    P.$$('[data-rt]', m).forEach(function (b) { b.onclick = function () { retestDialog(A, data, [b.dataset.rt], reopen); }; });
+    var rtb = P.$('#rtb', m); if (rtb) rtb.onclick = function () { retestDialog(A, data, flagged.map(function (o) { return o.s.lrn; }), reopen); };
+    P.$$('[data-mg]', m).forEach(function (b) { b.onclick = function () { var s = data.find(function (o) { return o.s.lrn === b.dataset.mg; }).s; P.composeMessage({ lrns: [s.lrn], text: '' }); }; });
+    var rmd = P.$('#rmd', m); if (rmd) rmd.onclick = function () { P.composeMessage({ lrns: notYet.map(function (s) { return s.lrn; }), label: 'Not yet taken: ' + A.title, text: 'Reminder: please take “' + A.title + '”' + (P.testWin(A).closesIso ? ' before ' + P.fmtWhen(new Date(P.testWin(A).closesIso)) : '') + '. Open the PEARL App while online and go to Tests.' }); };
+    var rlr = P.$('#rlr', m); if (rlr) rlr.onclick = function () { P.Reports.open('relevelResults', { A: A, rr: rr, stats: RS, section: T.f.section }); };
     var scope = { section: T.f.section };
     P.$('#ia', m).onclick = function () { P.Reports.open('itemAnalysis', { A: A, rows: arows, section: scope.section }); };
     P.$('#skp', m).onclick = function () { skillsReport(A); };
     P.$('#ivp', m).onclick = function () { P.Reports.open('intervention', { A: A, rows: arows, section: scope.section }); };
   }
+
+  /* ---------------- v1.7 RETEST ---------------- */
+  function retestDialog(A, data, pre, done) {
+    var pick = {}; (pre || []).forEach(function (l) { pick[l] = true; });
+    var ended = P.testState(A) === 'ended' || !A.open;
+    var dflt = new Date(P.now().getTime() + 864e5); dflt.setHours(17, 0, 0, 0);
+    var o = { mode: ended ? 'until' : 'same', until: P.ymd(dflt) + 'T17:00', reason: '', revert: true, notify: true };
+    var m = P.modal('↺ Allow a retest: ' + esc(A.title), '', { wide: true, sticky: true, foot: '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="rtgo">Allow retest</button>' });
+    var mb = P.$('.mb', m);
+    var paint = function () {
+      var n = Object.keys(pick).filter(function (k) { return pick[k]; }).length;
+      mb.innerHTML = '<p class="small" style="margin-top:0">The learner\'s current attempt is <b>set aside</b> (kept in the records, marked “voided”, and no longer counted). They can then take the test again on their phone. Use this when a learner left the app, the test was auto-submitted, or had a problem.</p>' +
+        '<div class="row between" style="margin-bottom:6px"><b>Learners (' + n + ' ticked)</b><div class="row" style="gap:6px"><button class="btn ghost xs" data-pk="flag">Tick those who left the app</button><button class="btn ghost xs" data-pk="none">Clear</button></div></div>' +
+        '<div class="rt-list">' + data.map(function (x) { var fl = String(x.r.flags || '').split(',').filter(Boolean).filter(function (f) { return /left-app|exit-tries|auto-submitted|reopened|late/.test(f); });
+          return '<label class="sd-t ' + (pick[x.s.lrn] ? 'on' : '') + '"><input type="checkbox" data-pl="' + esc(x.s.lrn) + '" ' + (pick[x.s.lrn] ? 'checked' : '') + '><span class="grow"><b>' + esc(P.name(x.s)) + '</b><span class="tiny muted">' + esc(x.s.section) + ' · ' + x.rp.pct + '%' + (x.passed ? ' · passed' : '') + '</span></span><span class="row" style="gap:4px">' + fl.map(function (f) { var k = f.split(':'); return '<span class="chip warn">' + esc({ 'left-app': 'left the app', 'exit-tries': 'tried to exit', 'auto-submitted': 'auto-submitted', reopened: 'reopened', late: 'late' }[k[0]] || k[0]) + (k[1] ? ' ×' + esc(k[1]) : '') + '</span>'; }).join('') + '</span></label>'; }).join('') + '</div>' +
+        '<div class="sd-box" style="margin-top:12px"><b class="small">When can they retake it?</b>' +
+        '<label class="check small" style="margin-top:6px"><input type="radio" name="rtm" value="same" ' + (o.mode === 'same' ? 'checked' : '') + '> Same schedule as the test' + (ended ? ' <span class="muted">(the test has closed)</span>' : '') + '</label>' +
+        '<label class="check small"><input type="radio" name="rtm" value="until" ' + (o.mode === 'until' ? 'checked' : '') + '> Open for them now, until <input class="in" type="datetime-local" data-until value="' + esc(o.until) + '" style="width:auto;display:inline-block;min-height:34px;padding:4px 8px;margin-left:6px"></label></div>' +
+        '<div class="field" style="margin-top:12px"><label class="f">Note to the learner (optional)</label><input class="in" data-reason maxlength="200" placeholder="e.g. You left the app during the test, so you may take it again." value="' + esc(o.reason) + '"></div>' +
+        (A.type === 'releveling' ? '<label class="check small"><input type="checkbox" data-rev ' + (o.revert ? 'checked' : '') + '> If a ticked learner was already moved up to <b>' + esc(A.toLevel) + '</b> by this exam, move them back to <b>' + esc(A.fromLevel) + '</b> until the retest decides</label>' : '') +
+        '<label class="check small"><input type="checkbox" data-ntf ' + (o.notify ? 'checked' : '') + '> Send them a message in the app (🔔) saying they may retake it</label>';
+      P.$('#rtgo', m).textContent = 'Allow retest (' + n + ')';
+      P.$$('[data-pl]', mb).forEach(function (el) { el.onchange = function () { pick[el.dataset.pl] = el.checked; paint(); }; });
+      P.$$('[data-pk]', mb).forEach(function (b) { b.onclick = function () { pick = {}; if (b.dataset.pk === 'flag') data.forEach(function (x) { if (/left-app|exit-tries|auto-submitted|reopened/.test(x.r.flags || '')) pick[x.s.lrn] = true; }); paint(); }; });
+      P.$$('[name=rtm]', mb).forEach(function (el) { el.onchange = function () { o.mode = el.value; }; });
+      P.$('[data-until]', mb).onchange = function (e) { o.until = e.target.value; o.mode = 'until'; paint(); };
+      P.$('[data-reason]', mb).oninput = function (e) { o.reason = e.target.value; };
+      var rv = P.$('[data-rev]', mb); if (rv) rv.onchange = function (e) { o.revert = e.target.checked; };
+      P.$('[data-ntf]', mb).onchange = function (e) { o.notify = e.target.checked; };
+    };
+    paint();
+    P.$('#rtgo', m).onclick = function (e) {
+      var lrns = Object.keys(pick).filter(function (k) { return pick[k]; });
+      if (!lrns.length) return P.toast('Tick at least one learner.');
+      var until = o.mode === 'until' ? P.localToIso(o.until) : '';
+      if (o.mode === 'until' && (!until || until <= P.now().toISOString())) return P.toast('Choose a time in the future for the retest to close.');
+      if (o.mode === 'same' && ended) return P.toast('The test has closed. Choose “Open for them now, until …”.');
+      P.busy(e.target, true);
+      P.api('allowRetest', { assessmentId: A.id, lrns: lrns, until: until, untilLabel: until ? P.fmtWhen(new Date(until)) : '', reason: o.reason, revert: o.revert, notify: o.notify }).then(function (r) {
+        m.close(); P.toast('Retest allowed for ' + r.count + ' learner(s) ✓' + (r.reverted ? ' · ' + r.reverted + ' moved back to ' + A.fromLevel : ''), 'ok'); if (done) done();
+      }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
+    };
+  }
+
+  /* ---------------- v1.7 MESSAGES ---------------- */
+  function loadMsgs() { return P.api('messages', {}).then(function (r) { T.msgs = r.messages || []; msgBadge(); return T.msgs; }); }
+  function unreadReplies() { return (T.msgs || []).filter(function (x) { return String(x.from).indexOf('lrn:') === 0 && !x.seenByMe; }); }
+  function msgBadge() {
+    var b = P.$('.side [data-tab=messages]'); if (!b) return;
+    var n = unreadReplies().length, el = b.querySelector('.badge-n');
+    if (!el) { el = document.createElement('span'); el.className = 'badge-n'; b.appendChild(el); }
+    el.textContent = n; el.classList.toggle('hide', !n);
+  }
+  P.on('msgstamp', function () { if (P.state.session && P.state.session.role !== 'student') loadMsgs().then(function () { if (T.tab === 'messages' && P.$('#msg-list')) paintMsgs(P.$('#msg-list')); }).catch(function () { }); });
+  function reach(to) { return visibleStudents().filter(function (s) { return s.active !== false && P.msgReaches(to, s); }); }
+  function tMessages(root) {
+    root.innerHTML = '<div class="row between" style="margin-bottom:12px;flex-wrap:wrap"><p class="small muted" style="margin:0;max-width:640px">Send a message or reminder to one learner, several learners, a section, a reading level, or everyone in your sections. Learners see it under the 🔔 in their app, even offline once it has downloaded, and can reply.</p><button class="btn" data-compose>' + P.icon('send', 16) + ' New message</button></div><div id="msg-list"><div class="empty">Loading messages…</div></div>';
+    P.$('[data-compose]', root).onclick = function () { P.composeMessage({}); };
+    var list = P.$('#msg-list', root);
+    if (T.msgs) paintMsgs(list);
+    loadMsgs().then(function () { paintMsgs(list); }).catch(function (e) { if (!T.msgs) list.innerHTML = '<div class="empty">' + esc(e.network ? 'Messages need internet. Connect and tap Refresh.' : e.message) + '</div>'; });
+  }
+  function paintMsgs(list) {
+    var all = T.msgs || [], me = 'u:' + user().username;
+    var top = all.filter(function (x) { return String(x.from).indexOf('u:') === 0 && !x.replyTo; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+    var reps = P.groupBy(all.filter(function (x) { return x.replyTo; }), function (x) { return x.replyTo; });
+    var sm = {}; P.state.students.forEach(function (s) { sm[s.lrn] = s; });
+    if (!top.length) { list.innerHTML = '<div class="empty"><div class="e">✉️</div>No messages yet. Tap <b>New message</b> to send one.</div>'; return; }
+    list.innerHTML = top.map(function (x) {
+      var who = reach(x.to), seen = {}; (x.seenBy || []).forEach(function (l) { seen[l] = 1; });
+      var nSeen = who.filter(function (s) { return seen[s.lrn]; }).length, notSeen = who.filter(function (s) { return !seen[s.lrn]; });
+      var rs = (reps[x.id] || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; });
+      var newR = rs.filter(function (r) { return String(r.from).indexOf('lrn:') === 0 && !r.seenByMe; }).length;
+      return '<div class="card msg-t' + (newR ? ' unread' : '') + '"><div class="row between" style="flex-wrap:wrap;gap:8px"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="chip">' + P.icon('users', 13) + ' ' + esc(x.toLabel || 'Learners') + '</span>' + (x.kind === 'retest' ? '<span class="chip ok">Retest</span>' : '') + (x.from !== me ? '<span class="tiny muted">from ' + esc(x.fromName) + '</span>' : '') + '</div><span class="tiny muted">' + esc(P.fmtWhen(new Date(x.at))) + '</span></div>' +
+        '<div class="msg-text">' + esc(x.text) + '</div>' +
+        '<div class="row" style="gap:10px;flex-wrap:wrap;margin-top:8px"><div class="seen-bar" title="Seen by ' + nSeen + ' of ' + who.length + '"><i style="width:' + P.pct(nSeen, who.length) + '%"></i></div><span class="small"><b>Seen by ' + nSeen + ' of ' + who.length + '</b></span>' +
+        (rs.length ? '<span class="chip ' + (newR ? 'warn' : 'gray') + '">' + rs.filter(function (r) { return String(r.from).indexOf('lrn:') === 0; }).length + ' repl' + (rs.length === 1 ? 'y' : 'ies') + (newR ? ' · ' + newR + ' new' : '') + '</span>' : '') +
+        '<span class="grow"></span>' + (notSeen.length ? '<button class="btn ghost xs" data-ns="' + esc(x.id) + '">Not seen yet (' + notSeen.length + ')</button>' : '') + ((x.from === me || isAdmin()) ? '<button class="btn ghost xs" data-del="' + esc(x.id) + '" style="color:var(--bad)">Delete</button>' : '') + '</div>' +
+        (rs.length ? '<div class="thread">' + rs.map(function (r) { var lr = String(r.from).indexOf('lrn:') === 0, s = lr ? sm[r.from.slice(4)] : null;
+          return '<div class="msg-reply ' + (lr ? '' : 'me') + (lr && !r.seenByMe ? ' new' : '') + '"><div class="tiny muted">' + (lr ? '<b>' + esc(r.fromName) + '</b>' + (s ? ' · ' + esc(s.section) : '') : 'You → ' + esc(r.toLabel || '')) + ' · ' + esc(P.fmtWhen(new Date(r.at))) + '</div>' + esc(r.text) + (lr ? ' <button class="btn ghost xs" data-ans="' + esc(r.from.slice(4)) + '" data-thr="' + esc(x.id) + '">Reply</button>' : '') + '</div>'; }).join('') + '</div>' : '') + '</div>';
+    }).join('');
+    P.$$('[data-ns]', list).forEach(function (b) { b.onclick = function () {
+      var x = top.find(function (t) { return t.id === b.dataset.ns; }), seen = {}; (x.seenBy || []).forEach(function (l) { seen[l] = 1; });
+      var ns = reach(x.to).filter(function (s) { return !seen[s.lrn]; });
+      var mm = P.modal('Not seen yet (' + ns.length + ')', '<p class="small">These learners have not opened the message yet (their phone may be offline).</p><p class="small">' + P.sortBy(ns, function (s) { return s.section + P.name(s); }).map(function (s) { return esc(P.name(s)) + ' (' + esc(s.section) + ')'; }).join('; ') + '</p>', { foot: '<button class="btn ghost" data-x>Close</button><button class="btn" id="nsr">✉ Send them a reminder</button>' });
+      P.$('#nsr', mm).onclick = function () { mm.close(); P.composeMessage({ lrns: ns.map(function (s) { return s.lrn; }), text: x.text }); };
+    }; });
+    P.$$('[data-del]', list).forEach(function (b) { b.onclick = function () { P.confirm('Delete this message? Learners will no longer see it.', 'Delete', true).then(function (ok) { if (ok) P.api('deleteMessage', { id: b.dataset.del }).then(function () { return loadMsgs(); }).then(function () { paintMsgs(list); }).catch(function (e) { P.toast(e.message, 'bad'); }); }); }; });
+    P.$$('[data-ans]', list).forEach(function (b) { b.onclick = function () { P.composeMessage({ lrns: [b.dataset.ans], replyTo: b.dataset.thr, onSent: function () { loadMsgs().then(function () { paintMsgs(list); }); } }); }; });
+    // the replies on screen are now seen by this teacher
+    var ids = unreadReplies().map(function (r) { return r.id; });
+    if (ids.length) P.api('readMessagesT', { ids: ids }).then(function () { (T.msgs || []).forEach(function (r) { if (ids.indexOf(r.id) >= 0) r.seenByMe = true; }); msgBadge(); }).catch(function () { });
+  }
+  /* compose: one learner, several, section(s), level(s) or everyone in my sections */
+  P.composeMessage = function (opt) {
+    opt = opt || {};
+    var vis = P.sortBy(visibleStudents().filter(function (s) { return s.active !== false; }), function (s) { return s.section + P.name(s); });
+    var secs = P.sections().filter(function (x) { return vis.some(function (s) { return s.section === x; }); });
+    var c = { mode: opt.lrns && opt.lrns.length ? 'lrns' : 'secs', lrns: {}, secs: {}, levels: {}, q: '', text: opt.text || '' };
+    (opt.lrns || []).forEach(function (l) { c.lrns[l] = true; });
+    if (T.f.section) c.secs[T.f.section] = true;
+    var TPL = ['📖 Please finish today\'s PEARL lesson.', '📝 Your test is open now. Please take it today while online.', '⏰ Reminder: the test closes soon.', '🎙 Please redo your recording. It was too short or unclear.', '👏 Great job! Keep it up.'];
+    var m = P.modal(opt.replyTo ? 'Reply to learner' : '✉ New message', '', { wide: true, sticky: true, foot: '<span class="small muted grow" id="mreach"></span><button class="btn ghost" data-x>Cancel</button><button class="btn" id="msend">' + P.icon('send', 16) + ' Send</button>' });
+    var mb = P.$('.mb', m);
+    function to() {
+      var on = function (o) { return Object.keys(o).filter(function (k) { return o[k]; }); };
+      if (c.mode === 'lrns') return { lrns: on(c.lrns) };
+      if (c.mode === 'secs') return { secs: on(c.secs) };
+      if (c.mode === 'levels') return { levels: on(c.levels), secs: on(c.secs).length ? on(c.secs) : secs.slice() };
+      return isAdmin() ? { all: true } : { secs: secs.slice() };
+    }
+    function label() {
+      var t = to(), sm = {}; vis.forEach(function (s) { sm[s.lrn] = s; });
+      if (opt.label) return opt.label;
+      if (t.lrns) return t.lrns.length <= 3 ? t.lrns.map(function (l) { return sm[l] ? P.name(sm[l]) : l; }).join('; ') : t.lrns.length + ' learners';
+      if (t.all) return 'Everyone';
+      if (t.levels && t.levels.length) return t.levels.join(', ') + (t.secs.length < secs.length ? ' · ' + t.secs.join(', ') : ' · all my sections');
+      return t.secs.length === secs.length && c.mode === 'all' ? 'Everyone in my sections' : t.secs.join(', ');
+    }
+    function paint() {
+      var q = c.q.toLowerCase();
+      mb.innerHTML = (opt.replyTo ? '' : '<div class="seg" style="margin-bottom:10px">' + [['lrns', 'Learners'], ['secs', 'Section(s)'], ['levels', 'Reading level'], ['all', isAdmin() ? 'Everyone' : 'All my sections']].map(function (x) { return '<button data-md="' + x[0] + '" class="' + (c.mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>') +
+        (c.mode === 'lrns' ? (opt.replyTo ? '' : '<input class="in" data-q placeholder="Search a name, LRN or section…" value="' + esc(c.q) + '" style="margin-bottom:8px">') + '<div class="pick-list">' + vis.filter(function (s) { return c.lrns[s.lrn] || !q || (P.name(s) + ' ' + s.lrn + ' ' + s.section).toLowerCase().indexOf(q) >= 0; }).slice(0, opt.replyTo ? 5 : 80).map(function (s) { return '<label class="check small"><input type="checkbox" data-l="' + esc(s.lrn) + '" ' + (c.lrns[s.lrn] ? 'checked' : '') + '> ' + esc(P.name(s)) + ' <span class="muted">· ' + esc(s.section) + ' · ' + esc(s.level) + '</span></label>'; }).join('') + '</div>' : '') +
+        (c.mode === 'secs' || c.mode === 'levels' ? (c.mode === 'levels' ? '<div class="row" style="gap:12px;margin-bottom:8px">' + P.LEVELS.map(function (l) { return '<label class="check small"><input type="checkbox" data-lv="' + l + '" ' + (c.levels[l] ? 'checked' : '') + '> ' + esc(P.alias ? P.alias(l) : l) + '</label>'; }).join('') + '</div><p class="tiny muted" style="margin:0 0 6px">In these sections (none ticked = all my sections):</p>' : '') + '<div class="pick-list cols">' + secs.map(function (x) { return '<label class="check small"><input type="checkbox" data-sc="' + esc(x) + '" ' + (c.secs[x] ? 'checked' : '') + '> ' + esc(x) + '</label>'; }).join('') + '</div>' : '') +
+        (c.mode === 'all' ? '<p class="small">Everyone in ' + (isAdmin() ? 'all sections' : 'your sections: <b>' + esc(secs.join(', ')) + '</b>') + '.</p>' : '') +
+        '<div class="field" style="margin-top:12px"><label class="f">Message</label><textarea class="in" data-tx maxlength="2000" style="min-height:110px" placeholder="Type your message…">' + esc(c.text) + '</textarea></div>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap">' + TPL.map(function (t, i) { return '<button class="btn ghost xs" data-tp="' + i + '">' + esc(t) + '</button>'; }).join('') + '</div>';
+      P.$$('[data-md]', mb).forEach(function (b) { b.onclick = function () { c.mode = b.dataset.md; paint(); }; });
+      var qi = P.$('[data-q]', mb); if (qi) qi.oninput = function () { c.q = qi.value; var pos = qi.selectionStart; paint(); var q2 = P.$('[data-q]', mb); q2.focus(); q2.setSelectionRange(pos, pos); };
+      P.$$('[data-l]', mb).forEach(function (el) { el.onchange = function () { c.lrns[el.dataset.l] = el.checked; count(); }; });
+      P.$$('[data-sc]', mb).forEach(function (el) { el.onchange = function () { c.secs[el.dataset.sc] = el.checked; count(); }; });
+      P.$$('[data-lv]', mb).forEach(function (el) { el.onchange = function () { c.levels[el.dataset.lv] = el.checked; count(); }; });
+      P.$('[data-tx]', mb).oninput = function (e) { c.text = e.target.value; };
+      P.$$('[data-tp]', mb).forEach(function (b) { b.onclick = function () { c.text = (c.text ? c.text + ' ' : '') + TPL[b.dataset.tp]; P.$('[data-tx]', mb).value = c.text; }; });
+      count();
+    }
+    function count() { var n = vis.filter(function (s) { return P.msgReaches(to(), s); }).length; P.$('#mreach', m).innerHTML = 'Reaches <b>' + n + '</b> learner' + (n === 1 ? '' : 's'); return n; }
+    paint();
+    P.$('#msend', m).onclick = function (e) {
+      if (!c.text.trim()) return P.toast('Please type a message.');
+      if (!count()) return P.toast('Choose who will receive the message.');
+      P.busy(e.target, true);
+      P.api('sendMessage', { to: to(), toLabel: label(), text: c.text.trim(), replyTo: opt.replyTo || '', kind: opt.kind || '' }).then(function () {
+        m.close(); P.toast('Message sent ✓', 'ok');
+        if (opt.onSent) opt.onSent(); else if (T.tab === 'messages' && P.$('#msg-list')) loadMsgs().then(function () { paintMsgs(P.$('#msg-list')); });
+      }).catch(function (err) { P.busy(e.target, false); P.toast(err.network ? 'Sending a message needs internet.' : err.message, 'bad'); });
+    };
+  };
 
   /* ---------------- MATERIALS ---------------- */
   function tMaterials(root) {
@@ -1016,6 +1197,7 @@
       ['improved', '🚀', 'Most Improved Learners', 'Pre-test → post-test gains, or quiz-score trend.'],
       ['points', '⭐', 'Points Summary', 'Written tasks, audio tasks and monthly assessment points per learner.'],
       ['literacy', '📋', 'Literacy Assessment Summary', 'Learners per reading level by section and sex (current, pre-test or post-test).'],
+      ['relevelResults', '🎓', 'Releveling Exam Results', 'Who passed and moves up, who did not pass, and who has not taken each releveling exam — with percentages per section.'],
       ['releveling', '⬆', 'Releveling Report', 'Learners who moved between levels, with dates and reasons.'],
       ['itemAnalysis', '📊', 'Item Analysis', 'Difficulty, discrimination, distractors and Retain / Revise / Reject for every item of a test.'],
       ['skills', '🧠', 'Reading Skills Profile', 'Vocabulary, Literal, Inferential, Knowledge Construction and Reading Comprehension — pre-test vs post-test.'],
@@ -1030,6 +1212,7 @@
         var k = b.dataset.rep;
         if (k === 'itemAnalysis' || k === 'intervention') return chooseTest('Choose a test', function (A) { loadAnalysis([A.id]).then(function (rows) { P.Reports.open(k, { A: A, rows: rows, section: T.f.section }); }); });
         if (k === 'skills') return chooseTest('Choose a test', function (A) { skillsReport(A); });
+        if (k === 'relevelResults') return chooseRelevel(function (A) { var go = function (rows) { var rr = resultRows(A, rows, T.f.section); P.Reports.open('relevelResults', { A: A, rr: rr, stats: relevelStats(A, rr), section: T.f.section }); }; if (A.scoreSecs && A.scoreSecs.length) loadAnalysis([A.id]).then(go, function () { go(null); }); else go(null); });
         P.Reports.open(k, { section: T.f.section, level: T.f.level, week: T.f.week, daily: (T.dash && T.dash.daily) || [] });
       };
     });
@@ -1037,6 +1220,13 @@
   function loadAnalysis(ids) {
     P.toast('Loading answers…');
     return P.api('testAnalysis', { ids: ids }).then(function (r) { return r.rows; }).catch(function (e) { P.toast(e.network ? 'Item analysis needs internet.' : e.message, 'bad'); throw e; });
+  }
+  function chooseRelevel(cb) {
+    var list = P.state.assessments.filter(function (A) { return A.type === 'releveling'; });
+    if (!list.length) return P.toast('There is no releveling exam yet.');
+    if (list.length === 1) return cb(list[0]);
+    var m = P.modal('Choose a releveling exam', '<div class="stack">' + list.map(function (A) { return '<button class="btn soft block" style="justify-content:space-between" data-ct="' + esc(A.id) + '"><span>' + esc(A.title) + '</span><span class="chip gray">' + esc((A.fromLevel || '?') + ' → ' + (A.toLevel || '?')) + '</span></button>'; }).join('') + '</div>');
+    P.$$('[data-ct]', m).forEach(function (b) { b.onclick = function () { m.close(); cb(list.find(function (a) { return a.id === b.dataset.ct; })); }; });
   }
   function chooseTest(title, cb) {
     var res = (T.dash && T.dash.results) || [], cnt = P.groupBy(res, function (r) { return r.assessmentId; });

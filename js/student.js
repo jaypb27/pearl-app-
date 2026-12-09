@@ -6,7 +6,21 @@
   function me() { var s = P.state.session; return s && P.state.students.find(function (x) { return x.lrn === s.lrn; }); }
   function S() { return P.state.settings; }
   /* when a teacher restarts a learner (failed releveling), start a fresh round from Day 1 */
+  function applyRetest(st, pg) { // v1.7: the teacher allowed a retest → the old attempt is set aside on this phone
+    var rt = st.retest || {}, ch = false; pg.retestSeen = pg.retestSeen || {}; pg.history = pg.history || {};
+    Object.keys(rt).forEach(function (aid) {
+      var g = rt[aid]; if (!g || !g.at || pg.retestSeen[aid] === g.at) return;
+      var cur = pg.results[aid];
+      if (cur && String(cur.completedAt || '') > String(g.at)) { pg.retestSeen[aid] = g.at; ch = true; return; } // already retaken
+      if (cur) { pg.history['retest-' + aid + '-' + g.at] = cur; delete pg.results[aid]; }
+      delete pg.drafts['A:' + aid]; pg.retestSeen[aid] = g.at; ch = true;
+    });
+    return ch ? P.setProgress(st.lrn, pg).then(function () { return pg; }) : Promise.resolve(pg);
+  }
   function loadPg(st) {
+    return loadPg0(st).then(function (pg) { return applyRetest(st, pg); });
+  }
+  function loadPg0(st) {
     return P.getProgress(st.lrn).then(function (pg) {
       var cyc = Number(st.cycle) || 0;
       if ((Number(pg.cycle) || 0) === cyc) return pg;
@@ -106,8 +120,8 @@
       loadBoard(st, pg);
     });
     var off = function () { loadPg(st).then(function (pg) { if (P.$('#s-home')) renderHome(st, pg); }); };
-    var un = P.on('uploaded', off);
-    P.cleanup = function () { P._merged = false; un(); };
+    var un = P.on('uploaded', off), un2 = P.on('retest', off);
+    P.cleanup = function () { P._merged = false; un(); un2(); };
   };
 
   function topbar(right) {
@@ -128,19 +142,19 @@
     var next = lessons.find(function (L) { var k = P.dayStatus(st, pg, L); return k === 'open'; });
     var draft = next && pg.drafts[next.id];
     var got = earned(x, pg);
-    var tests = P.state.assessments.filter(function (A) { return A.open && P.forLearner(A, st); });
+    var tests = P.state.assessments.filter(function (A) { var g = P.retestGrant(A, st); return (A.open || (g && g.until)) && (P.forLearner(A, st) || g); });
     var tstate = function (A) { return P.testState(A, null, st); }, twin = function (A) { return P.testWin(A, st); };
     var weeks = P.groupBy(lessons, function (L) { return L.week || Math.ceil(L.day / 5); });
     var ini = (st.first || '?').charAt(0) + (st.last || '').charAt(0);
     var TL = { pre: 'Pre-Test', post: 'Post-Test', releveling: 'Releveling Exam', monthly: 'Monthly Long Quiz', exam: 'Term Exam' };
     var need = Math.min(P.releasedDay(), Number(s.totalDays) || 40);
-    var retakeLocked = function (A) { return A.type === 'releveling' && Number(st.cycle) > 0 && pg.history && Object.keys(pg.history).some(function (k) { return k.indexOf('test-' + A.id + '-') === 0; }) && x.pearls < need; };
+    var retakeLocked = function (A) { return !P.retestGrant(A, st) && A.type === 'releveling' && Number(st.cycle) > 0 && pg.history && Object.keys(pg.history).some(function (k) { return k.indexOf('test-' + A.id + '-') === 0; }) && x.pearls < need; };
     var due = tests.filter(function (A) { return !pg.results[A.id] && !retakeLocked(A) && tstate(A) === 'open'; });
     var waiting = lessons.find(function (L) { return P.dayStatus(st, pg, L) === 'wait'; });
     var nextDay = P.releasedDay() + 1, opensAt = P.dayOpensAt(nextDay);
     var tab = P._stab || 'home';
     var C = 2 * Math.PI * 30, pc = Math.min(1, x.pearls / (Number(s.totalDays) || 40));
-    var h = topbar('<button class="icon-btn" data-out title="Log out">' + P.icon('logout', 20) + '</button>') + '<div class="s-app lv-' + esc(st.level) + '" id="s-home">';
+    var h = topbar('<button class="icon-btn bell-btn" data-msgs title="Messages" aria-label="Messages">' + P.icon('bell', 21) + '<span class="bdg hide">0</span></button><button class="icon-btn" data-out title="Log out">' + P.icon('logout', 20) + '</button>') + '<div class="s-app lv-' + esc(st.level) + '" id="s-home">';
     /* HOME */
     h += '<section data-panel="home"' + (tab === 'home' ? '' : ' class="hide"') + '>' +
       '<div class="s-hero"><div class="row" style="flex-wrap:nowrap"><div class="avatar">' + esc(ini) + '</div><div class="grow" style="position:relative;z-index:1;min-width:0"><h2>Hi, ' + esc(P.cap(st.first)) + '!</h2><div class="small" style="opacity:.92">' + esc(st.section) + ' · <b>' + esc(P.alias(st.level)) + '</b>' + (Number(st.cycle) ? ' · Round ' + (Number(st.cycle) + 1) : '') + '</div></div>' +
@@ -178,7 +192,7 @@
     /* TESTS */
     h += '<section data-panel="tests"' + (tab === 'tests' ? '' : ' class="hide"') + '><div class="panel-title"><h2>Tests & Assessments</h2></div><div class="card">' + (tests.length ? tests.map(function (A) {
       var r = pg.results[A.id];
-      return '<div class="list-row"><div class="list-ic">' + P.icon('clipboard', 20) + '</div><div class="grow"><b>' + esc(A.title) + '</b><div class="small muted">' + (TL[A.type] || 'Assessment') + (A.timeMin ? ' · ' + A.timeMin + ' min' : '') + '</div></div>' +
+      return '<div class="list-row"><div class="list-ic">' + P.icon('clipboard', 20) + '</div><div class="grow"><b>' + esc(A.title) + '</b><div class="small muted">' + (TL[A.type] || 'Assessment') + (A.timeMin ? ' · ' + A.timeMin + ' min' : '') + (!r && P.retestGrant(A, st) ? ' · <b style="color:var(--ok)">Retest allowed</b>' : '') + '</div></div>' +
         (r ? '<span class="chip ok">' + P.icon('tick', 13) + ' Done' + (r.autoTotal ? ' · ' + r.autoScore + '/' + r.autoTotal : '') + '</span>' : retakeLocked(A) ? '<span class="chip gray" title="Finish your pearls first">' + P.icon('lock', 13) + ' After Day ' + need + '</span>' :
           tstate(A) === 'soon' ? '<span class="chip gray">' + P.icon('lock', 13) + ' Soon</span>' : tstate(A) === 'ended' ? '<span class="chip bad">Closed</span>' :
           '<button class="btn sm" data-test="' + esc(A.id) + '">Take test</button>') + '</div>' + (!r && tstate(A) === 'soon' ? '<div class="small" style="margin:-6px 0 8px 52px;color:var(--brand)">' + P.icon('clock', 13) + ' Opens <b>' + esc(P.fmtWhen(new Date(twin(A).opensIso))) + '</b>' + (twin(A).closesIso ? ' · closes ' + esc(P.fmtWhen(new Date(twin(A).closesIso)).replace(/^.* at /, '')) : '') + '</div>' : '') +
@@ -198,6 +212,8 @@
     P.$('#app').innerHTML = h;
     P.$$('.bnav [data-tab]').forEach(function (b) { b.onclick = function () { P._stab = b.dataset.tab; P.$$('[data-panel]').forEach(function (p) { p.classList.toggle('hide', p.dataset.panel !== P._stab); }); P.$$('.bnav [data-tab]').forEach(function (x) { x.classList.toggle('on', x === b); }); window.scrollTo(0, 0); }; });
     P.$$('[data-out]').forEach(function (b) { b.onclick = P.logout; });
+    P.$$('[data-msgs]').forEach(function (b) { b.onclick = function () { P.Msg.open(); }; });
+    P.Msg.load().then(function () { P.Msg.badge(); P.Msg.fetch(); });
     P.$$('[data-open]').forEach(function (b) { b.onclick = function () { P.go('lesson', { id: b.dataset.open }); }; });
     P.$$('[data-test]').forEach(function (b) { b.onclick = function () { P.go('assess', { id: b.dataset.test }); }; });
     P.$$('[data-recset]').forEach(function (b) { b.onclick = function (e) { e.preventDefault(); recoverySetup(st); }; });
