@@ -341,6 +341,18 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.8.0 — Filipino track · Paper sheets & scanner · Exam shuffling · Survey
+- **Two reading programs (English and Filipino), same learners.** Each learner has an English level and a separate Filipino level. Teachers switch with the **English / Filipino** picker in the side menu; the dashboard, learners, tests, materials, checking and reports then show that program only. Learners switch with the English / Filipino buttons on their home screen; progress is kept separately. Turn Filipino off or rename the programs in **Settings → Reading programs**.
+- **Filipino placement:** learners start as *Not yet placed* in Filipino. Place them by giving a Filipino pre-test / diagnostic and applying placement, by **Move a whole group…**, or by editing a learner (Filipino level).
+- **Move level:** tick learners → **Move level**, or **Move a whole group…** (by program, section and current level, e.g. all of 11-HUMSS A in Beginner → Intermediate). Moves are kept in the level history.
+- **Materials by grade and category:** each lesson can be for Grade 11, Grade 12 or both, and for English or Filipino. Filter by grade in Materials. "More reading materials" have a category (e.g. News, Short story, Science).
+- **Higher exam security:** each phone gets the items and the choices in a different order (the answer key still checks correctly; options such as "All of the above" stay in place). During a test, opening another app over it (floating chat, split screen) and pasting are blocked and recorded. Turn shuffling off per test if needed.
+- **Paper sheets and scanner (for learners without phones):** Learners → 🖨 Paper sheets prints answer sheets per test or daily lesson, per level and section, with each learner's code on the sheet (and lesson handouts). After the class, Checking → 📷 Scan paper sheets: take a photo or choose scanned images (JPG/PNG). The app reads the shaded bubbles, scores them, and saves them like phone answers; you can correct any bubble before saving. Print on A4 at **100%** (do not "fit to page").
+- **Split checking equally:** in Checking assignments choose **Equally** — e.g. 30 learners → 15 for Teacher A and 15 for Teacher B (in name order).
+- **Certificate:** text is now centred and names are spaced properly.
+- **Survey (new tab):** satisfaction, comments and suggestions about the app and the program — for learners (in the app, works offline), teachers, and parents/guardians (a link you can share, no login). Results show the mean, % agree and interpretation per item, comments, CSV and a printable report.
+- New columns (LevelFil, CycleFil, CycleAtFil, Subject in LevelHistory) and a new **SurveyResp** sheet are added automatically. Paste the new Code.gs and deploy a **New version**.
+
 ### v1.7.1 — Exit demo
 - In Demo mode, the home screen shows **↩ Exit demo — back to my school** (tapping the ☆ Demo chip offers it too). It goes back to the school database set in config.js, and you log in with your real account.
 - Safety: work saved on a phone for the school database is never uploaded to the demo; it stays on the phone and uploads after leaving demo mode.
@@ -414,4 +426,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.7.1 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.8.0 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*

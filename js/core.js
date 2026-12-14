@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.7.1';
+  P.VERSION = '1.8.0';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -24,7 +24,8 @@
     programStart: '',
     deviceLock: true, onePerPhone: true, sharedDevices: [], protect: true, pauseOnLeave: true, maxLeavesTest: 3,
     schedule: { mode: 'manual', start: '', time: '07:30', days: [1, 2, 3, 4, 5], skip: [], tz: '' }, maxPerDay: 0,
-    grades: ['11', '12'], interp: null, skillMap: ['vocab', 'literal', 'inferential', 'kc', 'kc'], masteryPct: 75, supportPct: 50
+    grades: ['11', '12'], interp: null, skillMap: ['vocab', 'literal', 'inferential', 'kc', 'kc'], masteryPct: 75, supportPct: 50,
+    subjects: ['en', 'fil'], subjectNames: { en: 'English', fil: 'Filipino' }, shuffleTests: true
   };
   /* PEARL Implementation Manual — Scoring and Interpretation (Percentage Score = correct ÷ items × 100) */
   P.PEARL_INTERP = { mode: 'pearl', bands: [
@@ -41,10 +42,44 @@
   P.gradeOf = function (g) { var s = String(g == null ? '' : g).trim(); if (/^k/i.test(s)) return 'K'; var m = /(\d{1,2})/.exec(s); return m ? String(Number(m[1])) : ''; };
   P.gradeName = function (g) { return g === 'K' ? 'Kindergarten' : 'Grade ' + g; };
   P.gradesOffered = function () { var g = (P.state.settings.grades || P.DEFAULT_SETTINGS.grades || []).map(P.gradeOf).filter(Boolean); return P.GRADE_ALL.filter(function (x) { return g.indexOf(x) >= 0; }); };
-  P.forLearner = function (A, st) { // is this test meant for this learner (level and grade)?
-    var lv = A.levels || ['ALL'], gr = A.grades || ['ALL'];
-    return (lv.indexOf('ALL') >= 0 || lv.indexOf(st.level) >= 0) && (gr.indexOf('ALL') >= 0 || gr.indexOf(P.gradeOf(st.grade)) >= 0);
+  P.forLearner = function (A, st) { // is this test meant for this learner (level and grade)? (v1.8: the level of the test's subject)
+    var lv = A.levels || ['ALL'], gr = A.grades || ['ALL'], my = P.lvOf(st, P.subjOf(A));
+    return (lv.indexOf('ALL') >= 0 || (my && lv.indexOf(my) >= 0)) && (gr.indexOf('ALL') >= 0 || gr.indexOf(P.gradeOf(st.grade)) >= 0);
   };
+  /* ---------------- v1.8: two tracks — English and Filipino ----------------
+     A learner has an English level (level, cycle, cycleAt) and a Filipino level (levelFil, cycleFil, cycleAtFil).
+     Lessons and tests carry subject 'en' (default) or 'fil'. The "lens" shows a learner as seen in one subject. */
+  P.SUBJECTS = { en: 'English', fil: 'Filipino' };
+  P.subjects = function () { var a = P.state.settings.subjects; a = (a && a.length ? a : ['en']).filter(function (k) { return P.SUBJECTS[k]; }); return a.length ? a : ['en']; };
+  P.hasFil = function () { return P.subjects().indexOf('fil') >= 0; };
+  P.subjOf = function (x) { return (x && x.subject === 'fil') ? 'fil' : 'en'; };
+  P.subjName = function (k) { return ((P.state.settings.subjectNames || {})[k]) || P.SUBJECTS[k] || k; };
+  P.subjNow = function () { return P.state.subj === 'fil' && P.hasFil() ? 'fil' : 'en'; };
+  P.setSubj = function (k) { P.state.subj = k === 'fil' ? 'fil' : 'en'; try { localStorage.setItem('pearl_subj', P.state.subj); } catch (e) { } P.emit('subject'); };
+  P.lvOf = function (st, subj) {
+    if (!st) return '';
+    if (st.subj) return st.subj === subj ? st.level : (subj === 'fil' ? (st.levelFil || '') : st.levelEn);
+    return subj === 'fil' ? (st.levelFil || '') : st.level;
+  };
+  P.stuFor = function (st, subj) {
+    if (!st || subj !== 'fil') return st;
+    return Object.assign({}, st, { subj: 'fil', levelEn: st.level, level: st.levelFil || '', cycle: Number(st.cycleFil) || 0, cycleAt: st.cycleAtFil || '', pk: st.lrn + '#fil' });
+  };
+  var lensMemo = { src: null, out: null };
+  P.studs = function () { // learners as seen in the current subject (teacher screens and reports)
+    if (P.subjNow() !== 'fil') return P.state.students;
+    if (lensMemo.src !== P.state.students) lensMemo = { src: P.state.students, out: P.state.students.map(function (s) { return P.stuFor(s, 'fil'); }) };
+    return lensMemo.out;
+  };
+  P.subjChip = function (x) { var k = P.subjOf(x); return P.hasFil() ? '<span class="chip subj-' + k + '">' + (k === 'fil' ? 'FIL' : 'ENG') + '</span>' : ''; };
+  P.gradesOk = function (x, grade) { var gr = (x && x.grades) || ['ALL']; return !grade || gr.indexOf('ALL') >= 0 || gr.indexOf(P.gradeOf(grade)) >= 0; };
+  /* v1.8: the same test is mixed differently on each phone — a fixed order per learner, so it stays the same if they reopen it */
+  P.seededRand = function (seed) {
+    var h = 1779033703 ^ String(seed).length;
+    for (var i = 0; i < String(seed).length; i++) { h = Math.imul(h ^ String(seed).charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; }
+    return function () { h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+  };
+  P.shuffled = function (arr, rnd) { var a = arr.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
   P.audienceText = function (A) {
     var gr = (A.grades || ['ALL']).indexOf('ALL') >= 0 ? 'All grades' : (A.grades || []).map(function (g) { return g === 'K' ? 'Kinder' : 'Grade ' + g; }).join(', ');
     var lv = (A.levels || ['ALL']).indexOf('ALL') >= 0 ? 'all levels' : (A.levels || []).join(', ');
@@ -54,6 +89,7 @@
   P.skillColor = function (k) { var x = P.SKILLS.find(function (s) { return s[0] === k; }); return x ? x[2] : '#8A7F88'; };
 
   P.state = { settings: Object.assign({}, P.DEFAULT_SETTINGS), students: [], lessons: [], assessments: [], users: [], stamps: {}, salt: '', session: null, online: navigator.onLine, pending: 0, syncing: false, lastSync: '' };
+  try { P.state.subj = localStorage.getItem('pearl_subj') || 'en'; } catch (e) { } // v1.8: last subject viewed (English or Filipino)
 
   /* ---------------- helpers ---------------- */
   P.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -342,6 +378,7 @@
             .then(function (arr) {
               arr = arr.filter(Boolean);
               if (it.kind === 'daily') { if (arr[0]) p.audio = { b64: arr[0].b64, mime: arr[0].mime }; return P.api('submitDaily', p, 180000); }
+              if (it.kind === 'survey') return P.api('submitSurvey', p); // v1.8
               p.audios = arr; return P.api('submitResult', p, 180000);
             })
             .then(function (res) {
@@ -357,7 +394,7 @@
     return flushing;
   };
   P.markSynced = function (it, at) {
-    var lrn = it.payload.lrn;
+    var lrn = it.payload.pk || it.payload.lrn; // v1.8: Filipino progress is kept under "lrn#fil"
     return P.getProgress(lrn).then(function (pg) {
       var r = it.payload.rec;
       if (it.kind === 'daily' && pg.lessons[r.lessonId]) pg.lessons[r.lessonId].syncedAt = at;
@@ -455,6 +492,10 @@
       var order = (cfg.order || []).filter(function (u) { return tlist.indexOf(u) >= 0; });
       tlist.forEach(function (u) { if (order.indexOf(u) < 0) order.push(u); });
       out = [order[(Number(day) - 1) % order.length]];
+  } else if (cfg.mode === 'equal') { // v1.8: learners divided equally (saved list); a learner added later goes to a teacher picked from the LRN
+      var asg = cfg.lrns || {}, u0 = learner && asg[String(learner.lrn)];
+      if (u0 && tlist.indexOf(u0) >= 0) out = [u0];
+      else if (learner) { var hs = 0, ls = String(learner.lrn); for (var q = 0; q < ls.length; q++) hs = (hs * 31 + ls.charCodeAt(q)) % 9973; out = [tlist.slice().sort()[hs % tlist.length]]; }
     }
     return out.length ? out : tlist;
   };
@@ -466,8 +507,8 @@
   P.userName = function (u) { var x = (P.state.users || []).find(function (y) { return y.username === u; }); return x ? x.name : u; };
 
   /* ---------------- lessons ---------------- */
-  P.lessonsFor = function (level) { return P.sortBy(P.state.lessons.filter(function (l) { return l.level === level && (l.kind || 'daily') === 'daily'; }), function (l) { return Number(l.day) || 0; }); };
-  P.extrasFor = function (level) { return P.state.lessons.filter(function (l) { return l.kind === 'extra' && (l.level === level || l.level === 'ALL'); }); };
+  P.lessonsFor = function (level, subj, grade) { subj = subj || P.subjNow(); return P.sortBy(P.state.lessons.filter(function (l) { return l.level === level && (l.kind || 'daily') === 'daily' && P.subjOf(l) === subj && P.gradesOk(l, grade); }), function (l) { return Number(l.day) || 0; }); };
+  P.extrasFor = function (level, subj, grade) { subj = subj || P.subjNow(); return P.state.lessons.filter(function (l) { return l.kind === 'extra' && (l.level === level || l.level === 'ALL') && P.subjOf(l) === subj && P.gradesOk(l, grade); }); };
   P.lessonById = function (id) { return P.state.lessons.find(function (l) { return l.id === id; }); };
 
   /* ---------------- scoring helpers for teachers ---------------- */

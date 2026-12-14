@@ -10,16 +10,16 @@
     '.sheet h4{margin:12px 0 4px;font-size:12.5px;font-family:Georgia,serif}.sig{display:grid;grid-template-columns:repeat(3,1fr);gap:30px;margin-top:36px;font-size:11.5px}.sig .n{margin-top:34px;border-top:1px solid #111;padding-top:3px;font-weight:700;text-transform:uppercase;text-align:center}.sig .t{text-align:center}' +
     '.cB{background:#FDEBDC}.cI{background:#FFF5CC}.cA{background:#DDF5E8}.lgd span{display:inline-block;margin-right:12px}.lgd i{display:inline-block;width:12px;height:12px;vertical-align:middle;margin-right:4px;border:1px solid #999}' +
     '.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}.lc{border:1.5px dashed #999;border-radius:10px;padding:10px;display:flex;gap:10px;align-items:center;page-break-inside:avoid}.lc img{width:54px;height:54px}.lc b{font-size:13px}.ftr{font-size:9px;color:#666;text-align:center;margin-top:14px}' +
-    '.cert{border:10px double #8E1A58;padding:26px 40px;text-align:center;font-family:Georgia,serif;position:relative;background:radial-gradient(circle at 50% 40%,#fff 0,#fff 55%,#FFF3F8 100%)}.cert .lh{border-bottom:0}.cert h1{font-size:34px;letter-spacing:.12em;color:#8E1A58;margin:10px 0 2px;font-family:Georgia,serif}.cert .sub{letter-spacing:.3em;text-transform:uppercase;font-size:12px;color:#555}.cert .nm{font-size:36px;font-weight:700;margin:18px 0 4px;border-bottom:1.5px solid #333;display:inline-block;padding:0 30px;font-family:Georgia,serif}.cert .aw{font-size:22px;color:#8E1A58;font-weight:700;margin:10px 0}.cert p{font-size:14px;line-height:1.6;max-width:640px;margin:8px auto}.cert .sig{grid-template-columns:1fr 1fr;max-width:620px;margin:40px auto 0}.cert .seal{width:70px;height:70px;border-radius:50%;margin:6px auto 0;background:radial-gradient(circle at 32% 28%,#fff 0,#FBF1F6 22%,#EBCFDF 58%,#C792AF 100%)}' +
+    '.cert{border:10px double #8E1A58;padding:26px 40px;text-align:center;font-family:Georgia,serif;position:relative;background:radial-gradient(circle at 50% 40%,#fff 0,#fff 55%,#FFF3F8 100%)}.cert .lh{border-bottom:0}.cert h1{font-size:34px;letter-spacing:.12em;color:#8E1A58;margin:10px 0 2px;font-family:Georgia,serif}.cert .sub{letter-spacing:.3em;text-transform:uppercase;font-size:12px;color:#555}.cert .nm{font-size:36px;font-weight:700;margin:18px 0 4px;border-bottom:1.5px solid #333;display:inline-block;padding:0 30px;font-family:Georgia,serif}.cert .aw{font-size:22px;color:#8E1A58;font-weight:700;margin:10px 0}.sheet .cert p{font-size:15px;line-height:1.65;max-width:680px;margin:10px auto;text-align:center}.cert .sig{grid-template-columns:1fr 1fr;max-width:640px;margin:44px auto 0;text-align:center}.cert .cbody{display:flex;flex-direction:column;align-items:center;margin:4px auto 0;max-width:720px}.cert .seal{width:70px;height:70px;border-radius:50%;margin:6px auto 0;background:radial-gradient(circle at 32% 28%,#fff 0,#FBF1F6 22%,#EBCFDF 58%,#C792AF 100%)}' +
     '.bar{height:9px;background:#EEE;border-radius:5px;overflow:hidden;min-width:70px}.bar i{display:block;height:100%}.sheet{-webkit-print-color-adjust:exact;print-color-adjust:exact}.bad{color:#B42318;font-weight:700}.good{color:#067647;font-weight:700}.ed{outline:1px dashed #C9A;min-height:18px;text-align:left}.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:8px 0}.kpis div{border:1px solid #DDD;border-radius:8px;padding:6px;text-align:center}.kpis b{display:block;font-size:16px}.sheet .small{font-size:10.5px}.sheet p{margin:6px 0}.note2{font-size:10.5px;color:#444;background:#FAF6F8;border-left:3px solid #8E1A58;padding:6px 8px;margin:6px 0}' +
     '@media print{.ed{outline:0}body>*:not(.rp-ov){display:none!important}.rp-ov{position:static;background:#fff;overflow:visible}.rp-bar{display:none}.sheet{box-shadow:none;margin:0;max-width:none;padding:0}@page{margin:12mm}}';
   var styled = false;
   function S() { return P.state.settings; }
 
-  function letterhead(title, sub) {
+  function letterhead(title, sub, noSubj) {
     var s = S();
     return '<div class="lh"><div>' + (s.depedSeal ? '<img src="' + esc(s.depedSeal) + '">' : '') + '</div><div><div class="l1">Republic of the Philippines</div><div class="l2">Department of Education</div><div class="l3">' + esc(s.region) + '</div><div class="l3">' + esc(s.division) + '</div><div class="l4">' + esc(s.schoolName) + '</div><div class="l5">' + esc(s.schoolAddress) + '</div></div><div>' + (s.schoolLogo ? '<img src="' + esc(s.schoolLogo) + '">' : '<img src="' + esc(P.logo()) + '">') + '</div></div>' +
-      '<div class="rt">' + esc(title) + '</div><div class="rs">' + esc(s.appName) + ' — ' + esc(s.programFull) + '<br>School Year ' + esc(s.schoolYear) + (s.schoolId ? ' · School ID ' + esc(s.schoolId) : '') + (sub ? ' · ' + sub : '') + ' · Generated ' + esc(P.fmtDate(new Date().toISOString(), true)) + '</div>';
+      '<div class="rt">' + esc(title) + '</div><div class="rs">' + esc(s.appName) + ' — ' + esc(s.programFull) + (P.hasFil() && !noSubj ? ' · <b>' + esc(P.subjName(P.subjNow())) + '</b>' : '') + '<br>School Year ' + esc(s.schoolYear) + (s.schoolId ? ' · School ID ' + esc(s.schoolId) : '') + (sub ? ' · ' + sub : '') + ' · Generated ' + esc(P.fmtDate(new Date().toISOString(), true)) + '</div>';
   }
   function signatures() {
     var s = S(), u = (P.state.session || {}).user || {};
@@ -181,6 +181,20 @@
     };
     return h + signatures();
   };
+  /* v1.8: satisfaction survey report */
+  R.survey = function (o) {
+    var sv = o.sv, rows = o.rows, SV = P.Survey, S2 = SV.summarize(sv, rows), byRole = P.groupBy(rows, function (r) { return r.role; });
+    var h = letterhead('Satisfaction Survey Results', esc(sv.title) + (o.role ? ' · ' + esc(SV.ROLES[o.role]) : ' · All respondents'), true);
+    h += '<h4>A. Respondents</h4><table><tr>' + Object.keys(SV.ROLES).map(function (r) { return '<th>' + esc(SV.ROLES[r]) + '</th>'; }).join('') + '<th>Total</th></tr><tr>' + Object.keys(SV.ROLES).map(function (r) { return '<td>' + ((byRole[r] || []).length) + '</td>'; }).join('') + '<td><b>' + rows.length + '</b></td></tr></table>';
+    var rat = S2.filter(function (x) { return x.q.type === 'rating'; });
+    if (rat.length) h += '<h4>B. Ratings (1 = Strongly disagree … 5 = Strongly agree)</h4><table><tr><th class="l">Statement</th><th>N</th><th>SD</th><th>D</th><th>NS</th><th>A</th><th>SA</th><th>Mean</th><th>% agree</th><th>Interpretation</th></tr>' +
+      rat.map(function (x, i) { return '<tr><td class="l">' + (i + 1) + '. ' + esc(x.q.text) + '</td><td>' + x.n + '</td>' + x.dist.map(function (d) { return '<td>' + d + '</td>'; }).join('') + '<td><b>' + (x.avg == null ? '—' : x.avg.toFixed(2)) + '</b></td><td>' + x.agree + '%</td><td>' + SV.verdict(x.avg) + '</td></tr>'; }).join('') +
+      (function () { var all = rat.filter(function (x) { return x.avg != null; }); var g = all.length ? P.sum(all.map(function (x) { return x.avg; })) / all.length : null; return '<tr style="font-weight:700;background:#FBF3F7"><td class="l">Overall (average of the statements)</td><td colspan="6"></td><td>' + (g == null ? '—' : g.toFixed(2)) + '</td><td></td><td>' + SV.verdict(g) + '</td></tr>'; })() + '</table>' +
+      '<p class="small">Interpretation of the mean: 4.50–5.00 Very high · 3.50–4.49 High · 2.50–3.49 Moderate · 1.50–2.49 Low · 1.00–1.49 Very low.</p>';
+    S2.filter(function (x) { return x.q.type === 'choice'; }).forEach(function (x) { h += '<h4>' + esc(x.q.text) + '</h4><table><tr><th class="l">Answer</th><th>Count</th><th>%</th></tr>' + Object.keys(x.counts).map(function (k) { return '<tr><td class="l">' + esc(k) + '</td><td>' + x.counts[k] + '</td><td>' + P.pct(x.counts[k], x.n) + '%</td></tr>'; }).join('') + '</table>'; });
+    S2.filter(function (x) { return x.q.type === 'text'; }).forEach(function (x, i) { h += '<h4>' + String.fromCharCode(67 + i) + '. ' + esc(x.q.text) + ' (' + x.texts.length + ')</h4>' + (x.texts.length ? '<table><tr><th>#</th><th>Respondent</th><th class="l">Comment / suggestion</th></tr>' + x.texts.map(function (t, k) { return '<tr><td>' + (k + 1) + '</td><td>' + esc((SV.ROLES[t.r.role] || '').replace(/s\/guardians$|s$/, '')) + (t.r.section ? '<br><span style="font-size:9px">' + esc(t.r.section) + '</span>' : '') + '</td><td class="l">' + esc(t.t) + '</td></tr>'; }).join('') + '</table>' : '<p class="small">None.</p>'); });
+    return h + signatures();
+  };
   R.cards = function (o) {
     var s = S(), link = location.origin + location.pathname;
     return '<div class="cards">' + (o.list || []).map(function (x) { return '<div class="lc"><img src="' + esc(P.logo()) + '"><div><b>' + esc(P.name(x)) + '</b><div>' + esc(x.section) + ' · ' + esc(x.level) + '</div><div>LRN: <b>' + esc(x.lrn) + '</b></div><div>PIN: last 4 digits of your LRN (<b>' + esc(String(x.lrn).slice(-4)) + '</b>) unless your teacher changed it</div><div style="font-size:9px;color:#555">' + esc(s.appName) + ' App · ' + esc(link) + '</div></div></div>'; }).join('') + '</div>';
@@ -201,7 +215,7 @@
   }
   function bar(p, c) { return '<div class="bar"><i style="width:' + Math.max(0, Math.min(100, p)) + '%;background:' + (c || '#8E1A58') + '"></i></div>'; }
   function inScope(rows, o) { var sm = {}; P.tFiltered().forEach(function (s) { sm[s.lrn] = s; }); return (rows || []).filter(function (r) { var s = sm[r.lrn]; return s && (!o.section || s.section === o.section); }); }
-  function stu(lrn) { return P.state.students.find(function (s) { return s.lrn === lrn; }) || { last: lrn, first: '', section: '' }; }
+  function stu(lrn) { return P.studs().find(function (s) { return s.lrn === lrn; }) || { last: lrn, first: '', section: '' }; }
   function stats(A, rows) {
     var L = rows.map(function (r) { return P.Analysis.learner(r, A); }), p = L.map(function (x) { return x.pct; }), sc = L.map(function (x) { return x.score; });
     var mean = p.length ? P.avg(p) : 0, sd = p.length > 1 ? Math.sqrt(P.avg(p.map(function (x) { return (x - mean) * (x - mean); }))) : 0;
@@ -340,14 +354,14 @@
   R.certificate = function (o) {
     var s = S(), t = o.teacher, a = o.award;
     return '<div class="cert">' + letterhead('', '').replace(/<div class="rt">.*$/s, '') +
-      '<h1>CERTIFICATE OF RECOGNITION</h1><div class="sub">is proudly given to</div><div class="nm">' + esc(String(t.name).toUpperCase()) + '</div>' +
-      '<div class="aw">' + esc(a.title) + '</div><div class="seal"></div>' +
+      '<h1>CERTIFICATE OF RECOGNITION</h1><div class="sub">is proudly given to</div><div class="nm">' + esc(String(t.name).replace(/\.(?=[A-Za-zÑñ])/g, '. ').replace(/\s+/g, ' ').trim().toUpperCase()) + '</div>' +
+      '<div class="aw">' + esc(a.title) + '</div><div class="seal"></div><div class="cbody">' +
       '<p>for outstanding dedication in checking and giving feedback on learners\' work (' + esc(o.value) + ') in the <b>' + esc(s.programFull) + ' (' + esc(s.appName) + ')</b> during ' + esc(o.period) + ', helping our learners read with purpose and speak with confidence.</p>' +
-      '<p>Given this ' + esc(new Date().toLocaleDateString('en-PH', { day: 'numeric', month: 'long', year: 'numeric' })) + ' at ' + esc(s.schoolName) + ', ' + esc(s.schoolAddress) + '.</p>' +
+      '<p>Given this ' + esc(new Date().toLocaleDateString('en-PH', { day: 'numeric', month: 'long', year: 'numeric' })) + ' at ' + esc(s.schoolName) + ', ' + esc(s.schoolAddress) + '.</p></div>' +
       '<div class="sig"><div><div class="n">' + esc(s.coordinator || '') + '</div><div class="t">' + esc(s.coordinatorTitle) + '</div></div><div><div class="n">' + esc(s.principal || '') + '</div><div class="t">' + esc(s.principalTitle) + '</div></div></div></div>';
   };
 
-  var TITLES = { relevelResults: 'Releveling Exam Results', phones: 'Phone Registration Report', itemAnalysis: 'Item Analysis', skills: 'Reading Skills Profile', intervention: 'Intervention Plan', dailySkills: 'Daily Quiz Skills', progress: 'Progress Chart', audio: 'Audio Recording Tracker', sections: 'Completion Summary', watch: 'WATCH Report', improved: 'Most Improved', points: 'Points Summary', literacy: 'Literacy Assessment Summary', releveling: 'Releveling Report', teachers: 'Teachers\' Checking Progress', certificate: 'Certificate of Recognition', cards: 'Learner Login Cards', testResults: 'Test Results' };
+  var TITLES = { survey: 'Survey Results', relevelResults: 'Releveling Exam Results', phones: 'Phone Registration Report', itemAnalysis: 'Item Analysis', skills: 'Reading Skills Profile', intervention: 'Intervention Plan', dailySkills: 'Daily Quiz Skills', progress: 'Progress Chart', audio: 'Audio Recording Tracker', sections: 'Completion Summary', watch: 'WATCH Report', improved: 'Most Improved', points: 'Points Summary', literacy: 'Literacy Assessment Summary', releveling: 'Releveling Report', teachers: 'Teachers\' Checking Progress', certificate: 'Certificate of Recognition', cards: 'Learner Login Cards', testResults: 'Test Results' };
   P.Reports = {
     open: function (type, o) {
       o = o || {};

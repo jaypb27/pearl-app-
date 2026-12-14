@@ -8,22 +8,23 @@
  * Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone
  */
 
-var APP_VERSION = '1.7.0';
+var APP_VERSION = '1.8.0';
 var CHUNK = 45000; // safe size per cell (Sheets limit is 50,000 chars)
 
 var SHEETS = {
   Settings: ['Key', 'Value'],
   Users: ['Username', 'Name', 'Role', 'Sections', 'PassHash', 'Active', 'Created', 'Email'],
-  Students: ['LRN', 'LastName', 'FirstName', 'MiddleName', 'Sex', 'Grade', 'Section', 'Level', 'PinHash', 'Active', 'LevelSince', 'Updated', 'Device', 'DeviceInfo', 'Cycle', 'CycleAt', 'Birth', 'RecQ', 'RecHash', 'Retest'],
+  Students: ['LRN', 'LastName', 'FirstName', 'MiddleName', 'Sex', 'Grade', 'Section', 'Level', 'PinHash', 'Active', 'LevelSince', 'Updated', 'Device', 'DeviceInfo', 'Cycle', 'CycleAt', 'Birth', 'RecQ', 'RecHash', 'Retest', 'LevelFil', 'CycleFil', 'CycleAtFil'],
   Lessons: ['ID', 'Level', 'Week', 'Day', 'Title', 'Kind', 'Updated', 'JSON1', 'JSON2', 'JSON3'],
   Assessments: ['ID', 'Title', 'Type', 'Open', 'Updated', 'JSON1', 'JSON2', 'JSON3', 'JSON4'],
   Daily: ['RecID', 'LRN', 'Name', 'Section', 'Level', 'Day', 'LessonID', 'Title', 'QuizScore', 'QuizTotal', 'Written', 'WordCount', 'VocabUsed', 'AudioStatus', 'AudioSec', 'AudioFileID', 'AudioLink', 'StartedAt', 'CompletedAt', 'SyncedAt', 'Device', 'DataJSON', 'AutoCheck', 'Cycle', 'Answers'],
   Results: ['RecID', 'LRN', 'Name', 'Section', 'Level', 'AssessmentID', 'Title', 'Type', 'AutoScore', 'AutoTotal', 'ManualPending', 'CompletedAt', 'SyncedAt', 'DataJSON', 'Flags'],
   Grades: ['RecID', 'Kind', 'By', 'At', 'JSON'],
-  LevelHistory: ['At', 'LRN', 'Name', 'From', 'To', 'Reason', 'By'],
+  LevelHistory: ['At', 'LRN', 'Name', 'From', 'To', 'Reason', 'By', 'Subject'],
   Logins: ['At', 'LRN', 'Name', 'Device', 'Event', 'Detail', 'DeviceInfo', 'Verified'],
   Messages: ['ID', 'At', 'From', 'FromName', 'To', 'ToLabel', 'Text', 'ReplyTo', 'Kind', 'Deleted'],
-  MsgReads: ['MsgID', 'Who', 'At']
+  MsgReads: ['MsgID', 'Who', 'At'],
+  SurveyResp: ['ID', 'At', 'SurveyID', 'Role', 'Who', 'Name', 'Section', 'Answers', 'Device']
 };
 
 /* ------------------------------------------------------------------ */
@@ -52,7 +53,7 @@ function handle_(req) {
     var a = req.action;
     var pub = { info: info_, setup: setup_, login: login_, pull: pull_, submitDaily: submitDaily_, submitResult: submitResult_, myProgress: myProgress_, changePin: changePin_, board: board_, bindDevice: bindDevice_, logEvents: logEvents_,
       forgotStart: forgotStart_, forgotFinish: forgotFinish_, pinRecoveryInfo: pinRecoveryInfo_, pinRecover: pinRecover_, setRecovery: setRecovery_,
-      myMessages: myMessages_, replyMessage: replyMessage_ };
+      myMessages: myMessages_, replyMessage: replyMessage_, submitSurvey: submitSurvey_ };
     if (pub[a] && !req.sy) return pub[a](req);
     var user = auth_(req.token);
     if (!user) return { ok: false, error: 'Your session expired. Please log in again.', auth: false };
@@ -71,7 +72,8 @@ function handle_(req) {
       saveUser: saveUser_, deleteUser: deleteUser_, changePassword: changePassword_,
       resetDevices: resetDevices_, security: security_, setShared: setShared_, teacherStats: teacherStats_, closeYear: closeYear_,
       testAnalysis: testAnalysis_, resetRecovery: resetRecovery_, setMyEmail: setMyEmail_, changeLrn: changeLrn_,
-      allowRetest: allowRetest_, sendMessage: sendMessage_, messages: messages_, readMessagesT: readMessagesT_, deleteMessage: deleteMessage_
+      allowRetest: allowRetest_, sendMessage: sendMessage_, messages: messages_, readMessagesT: readMessagesT_, deleteMessage: deleteMessage_,
+      surveyResults: surveyResults_, submitPaper: submitPaper_
     };
     if (!t[a]) return { ok: false, error: 'Unknown action: ' + a };
     var admOnly = { saveSettings: 1, saveUser: 1, deleteUser: 1, deleteLessons: 1, closeYear: 1 };
@@ -217,7 +219,7 @@ function canSee_(user, section) {
 }
 
 function stuObj_(r) {
-  return { lrn: String(r[0]), last: r[1], first: r[2], middle: r[3], sex: r[4], grade: String(r[5]), section: r[6], level: r[7], pin: r[8], active: !(r[9] === false || String(r[9]) === 'false'), levelSince: r[10], device: String(r[12] || ''), deviceInfo: r[13] || '', cycle: Number(r[14]) || 0, cycleAt: r[15] || '', birth: normDate_(r[16]), recQ: r[17] || '', recSet: !!r[18], retest: parseJson_(r[19], {}) };
+  return { lrn: String(r[0]), last: r[1], first: r[2], middle: r[3], sex: r[4], grade: String(r[5]), section: r[6], level: r[7], pin: r[8], active: !(r[9] === false || String(r[9]) === 'false'), levelSince: r[10], device: String(r[12] || ''), deviceInfo: r[13] || '', cycle: Number(r[14]) || 0, cycleAt: r[15] || '', birth: normDate_(r[16]), recQ: r[17] || '', recSet: !!r[18], retest: parseJson_(r[19], {}), levelFil: r[20] || '', cycleFil: Number(r[21]) || 0, cycleAtFil: r[22] || '' };
 }
 function parseJson_(v, d) { try { return v ? JSON.parse(v) : d; } catch (e) { return d; } }
 function isVoided_(r) { return /(^|,)voided(,|$)/.test(String(r[14] || '')); }
@@ -352,8 +354,8 @@ function submitResult_(req) {
   if (arc) return inYear_(arc, function () { return submitResultIn_(req, true); });
   return submitResultIn_(req, false);
 }
-function submitDailyIn_(req, late) {
-  var s = checkStudent_(req.lrn, req.pinHash);
+function submitDailyIn_(req, late, sFixed) {
+  var s = sFixed || checkStudent_(req.lrn, req.pinHash);
   var r = req.rec || {};
   if (!late) deviceSeen_(s, r.device, 'submit');
   if (hasId_('Daily', r.id)) return { ok: true, id: r.id, duplicate: true };
@@ -362,7 +364,7 @@ function submitDailyIn_(req, late) {
   var syncedAt = now_();
   var st = settingsObj_(), early = false;
   if (!late) { try { early = Number(r.day) > released_(st, new Date()); } catch (e) { } } // done before its scheduled opening (phone clock changed?)
-  var data = { quiz: r.quiz, written: r.written, reflection: r.reflection, vocabUsed: r.vocabUsed, steps: r.steps, mime: req.audio && req.audio.mime, autoCheck: r.autoCheck || null, early: early };
+  var data = { paper: r.paper || null, quiz: r.quiz, written: r.written, reflection: r.reflection, vocabUsed: r.vocabUsed, steps: r.steps, mime: req.audio && req.audio.mime, autoCheck: r.autoCheck || null, early: early };
   var fl = ((r.autoCheck && r.autoCheck.flags) || []).slice(); if (early) fl.push('early');
   var ac = r.autoCheck ? r.autoCheck.total + '/' + r.autoCheck.max + (fl.length ? ' ' + fl.join(',') : '') : (early ? '- early' : '');
   withLock_(function () {
@@ -373,8 +375,8 @@ function submitDailyIn_(req, late) {
   return { ok: true, id: r.id, syncedAt: syncedAt };
 }
 
-function submitResultIn_(req, late) {
-  var s = checkStudent_(req.lrn, req.pinHash);
+function submitResultIn_(req, late, sFixed) {
+  var s = sFixed || checkStudent_(req.lrn, req.pinHash);
   var r = req.rec || {};
   if (!late) deviceSeen_(s, r.device, 'test');
   if (hasId_('Results', r.id)) return { ok: true, id: r.id, duplicate: true };
@@ -382,14 +384,15 @@ function submitResultIn_(req, late) {
   (req.audios || []).forEach(function (a) { var x = saveAudio_(a, s, 'Assessment_' + r.assessmentId + '_' + a.itemId); audios[a.itemId] = x; });
   var syncedAt = now_();
   var A = assessmentById_(r.assessmentId), flags = [], done = String(r.completedAt || syncedAt);
-  var W = testWin_(A, s);
+  var W = r.paper ? {} : testWin_(A, s); // a paper sheet is scanned later: its time says nothing about when it was answered
   if (W.closesIso && done > addMin_(W.closesIso, 2)) flags.push('late');
   if (W.opensIso && done < addMin_(W.opensIso, -2)) flags.push('early');
   if (r.autoSubmitted) flags.push('auto-submitted');
   if (Number(r.exitTries) > 0) flags.push('exit-tries:' + Number(r.exitTries));
   if (Number(r.leaves) > 0) flags.push('left-app:' + Number(r.leaves));
   if (Number(r.reopens) > 0) flags.push('reopened:' + Number(r.reopens));
-  var data = { answers: r.answers, auto: r.auto, audios: audios, levelAtTest: r.level, leaves: r.leaves || 0, exitTries: Number(r.exitTries) || 0, reopens: Number(r.reopens) || 0, autoSubmitted: !!r.autoSubmitted, device: r.device || '', flags: flags };
+  if (r.paper) flags.push('paper');
+  var data = { paper: r.paper || null, answers: r.answers, auto: r.auto, audios: audios, levelAtTest: r.level, leaves: r.leaves || 0, exitTries: Number(r.exitTries) || 0, reopens: Number(r.reopens) || 0, autoSubmitted: !!r.autoSubmitted, device: r.device || '', flags: flags };
   withLock_(function () {
     append_('Results', [r.id, s.lrn, fullName_(s), s.section, r.level || s.level, r.assessmentId, r.title, r.type, r.autoScore, r.autoTotal, r.manualPending || 0, r.completedAt || syncedAt, syncedAt, JSON.stringify(data), flags.join(',')]);
   });
@@ -479,9 +482,52 @@ function myProgress_(req) {
     .map(function (r) { var d = {}; try { d = JSON.parse(r[21]); } catch (e) { } return { id: r[0], lessonId: r[6], level: r[4], day: r[5], score: r[8], total: r[9], audioStatus: r[13], audioSec: r[14], completedAt: r[18], syncedAt: r[19], written: d.written, quiz: d.quiz, feedback: g[r[0]] ? g[r[0]].g : null }; });
   var res = rows_('Results').filter(function (r) { return String(r[1]) === s.lrn && !isVoided_(r); })
     .map(function (r) { return { id: r[0], assessmentId: r[5], autoScore: r[8], autoTotal: r[9], manualPending: r[10], completedAt: r[11], grade: g[r[0]] ? g[r[0]].g : null }; });
-  return { ok: true, daily: daily, results: res, student: { level: s.level, section: s.section, cycle: s.cycle, retest: s.retest } };
+  return { ok: true, daily: daily, results: res, student: { level: s.level, section: s.section, cycle: s.cycle, retest: s.retest, levelFil: s.levelFil, cycleFil: s.cycleFil } };
 }
 
+
+
+/* ------------------------------------------------------------------ */
+/* v1.8 Paper answer sheets: a teacher scans a learner's sheet; the result is filed like work from the phone */
+/* ------------------------------------------------------------------ */
+function submitPaper_(req, user) {
+  var s = studentMap_()[String(req.lrn)];
+  if (!s) return { ok: false, error: 'Learner ' + req.lrn + ' was not found.' };
+  if (!canSee_(user, s.section)) return { ok: false, error: 'This learner is not in your sections.' };
+  var out = [];
+  (req.daily || []).forEach(function (r) { r.paper = { by: user.name, at: now_(), scan: r.paper && r.paper.scan || '' }; out.push(submitDailyIn_({ rec: r }, true, s)); });
+  if (req.result) { var r = req.result; r.paper = { by: user.name, at: now_(), scan: r.paper && r.paper.scan || '' }; out.push(submitResultIn_({ rec: r }, true, s)); }
+  return { ok: true, saved: out.filter(function (x) { return x.ok && !x.duplicate; }).length, duplicates: out.filter(function (x) { return x.duplicate; }).length };
+}
+
+/* ------------------------------------------------------------------ */
+/* v1.8 Satisfaction survey (learners in the app, teachers in the app, parents through a link) */
+/* ------------------------------------------------------------------ */
+function surveyById_(id) { return (settingsObj_().surveys || []).filter(function (x) { return x.id === id; })[0]; }
+function submitSurvey_(req) {
+  var sv = surveyById_(req.surveyId);
+  if (!sv) return { ok: false, error: 'This survey was not found.' };
+  if (!sv.open) return { ok: false, error: 'This survey is closed. Thank you!' };
+  var role = String(req.role || ''), who = '', name = '', section = '';
+  if ((sv.audience || []).indexOf(role) < 0) return { ok: false, error: 'This survey is not for ' + role + 's.' };
+  if (role === 'learner') { var st = checkStudent_(req.lrn, req.pinHash); who = st.lrn; name = fullName_(st); section = st.section; }
+  else if (role === 'teacher') { var u = auth_(req.token); if (!u) return { ok: false, error: 'Please log in again.' }; who = 'u:' + u.username; name = u.name; section = u.sections || ''; }
+  else if (role === 'parent') { who = 'p:' + String(req.device || req.id || '').slice(0, 60); name = String(req.name || '').slice(0, 80); section = String(req.section || '').slice(0, 120); }
+  else return { ok: false, error: 'Unknown role.' };
+  var answers = {}; (sv.questions || []).forEach(function (q) { var a = (req.answers || {})[q.id]; if (a == null || a === '') return; answers[q.id] = q.type === 'rating' ? Math.max(1, Math.min(5, Number(a) || 0)) : String(a).slice(0, 1500); });
+  return withLock_(function () {
+    var sh = sheet_('SurveyResp'), rows = rows_('SurveyResp'), row = [req.id || ('S' + Date.now().toString(36)), now_(), sv.id, role, who, name, section, JSON.stringify(answers), String(req.device || '').slice(0, 60)];
+    var i = -1; rows.forEach(function (r, k) { if (r[2] === sv.id && String(r[4]) === who) i = k; });
+    if (i >= 0) sh.getRange(i + 2, 1, 1, row.length).setValues([row]); else append_('SurveyResp', row); // one answer per person (a new answer replaces the old one)
+    return { ok: true, updated: i >= 0 };
+  });
+}
+function surveyResults_(req, user) {
+  if (user.role !== 'admin') return { ok: false, error: 'Only the program coordinator can see the survey results.' };
+  var sv = surveyById_(req.surveyId); if (!sv) return { ok: false, error: 'Survey not found.' };
+  var rows = rows_('SurveyResp').filter(function (r) { return r[2] === sv.id; }).map(function (r) { return { id: r[0], at: r[1], role: r[3], who: sv.anonymous ? '' : String(r[4]), name: sv.anonymous ? '' : r[5], section: r[6], answers: parseJson_(r[7], {}) }; });
+  return { ok: true, responses: rows };
+}
 
 /* ------------------------------------------------------------------ */
 /* v1.7 Retest: set a result aside so the learner can take the test again */
@@ -507,9 +553,10 @@ function allowRetest_(req, user) {
       var l = String(r[0]); if (!want[l] || !canSee_(user, r[6])) return;
       var g = parseJson_(r[19], {}); g[A.id] = { at: at, until: until, by: user.name, reason: reason }; r[19] = JSON.stringify(g); r[11] = at;
       // a releveling pass that already moved the learner up is undone, so the retest decides again
-      if (A.type === 'releveling' && req.revert && A.fromLevel && A.toLevel && r[7] === A.toLevel) {
-        append_('LevelHistory', [at, l, fullName_({ last: r[1], first: r[2], middle: r[3] }), r[7], A.fromLevel, 'Retest of ' + A.title + ' allowed — back to ' + A.fromLevel + ' until the retest', user.name]);
-        r[7] = A.fromLevel; r[10] = at; reverted++;
+      var LV = A.subject === 'fil' ? 20 : 7;
+      if (A.type === 'releveling' && req.revert && A.fromLevel && A.toLevel && r[LV] === A.toLevel) {
+        append_('LevelHistory', [at, l, fullName_({ last: r[1], first: r[2], middle: r[3] }), r[LV], A.fromLevel, 'Retest of ' + A.title + ' allowed — back to ' + A.fromLevel + ' until the retest', user.name, A.subject === 'fil' ? 'fil' : 'en']);
+        r[LV] = A.fromLevel; r[10] = at; reverted++;
       }
       done.push(l);
     });
@@ -623,7 +670,7 @@ function closeYear_(req, user) {
       file.moveTo(folder);
     } catch (e) { }
     // 2) verify the copy before clearing anything
-    var keep = ['Students', 'Daily', 'Results', 'Grades', 'LevelHistory', 'Logins', 'Lessons', 'Assessments', 'Users', 'Settings', 'Messages', 'MsgReads'];
+    var keep = ['Students', 'Daily', 'Results', 'Grades', 'LevelHistory', 'Logins', 'Lessons', 'Assessments', 'Users', 'Settings', 'Messages', 'MsgReads', 'SurveyResp'];
     keep.forEach(function (n) {
       var a = ss.getSheetByName(n), b = copy.getSheetByName(n);
       if (a && (!b || b.getLastRow() !== a.getLastRow())) throw new Error('Archive check failed for "' + n + '". Nothing was cleared. Please try again.');
@@ -631,10 +678,10 @@ function closeYear_(req, user) {
     var learners = Math.max(0, ss.getSheetByName('Students').getLastRow() - 1), subs = Math.max(0, ss.getSheetByName('Daily').getLastRow() - 1);
     var arc = { sy: oldSy, syId: String(cur.syId || ''), id: copy.getId(), url: copy.getUrl(), closedAt: now_(), by: user.name, learners: learners, submissions: subs, tests: Math.max(0, ss.getSheetByName('Results').getLastRow() - 1) };
     // 3) start the new year
-    ['Daily', 'Results', 'Grades', 'LevelHistory', 'Logins', 'Messages', 'MsgReads'].forEach(function (n) { writeAll_(n, []); });
+    ['Daily', 'Results', 'Grades', 'LevelHistory', 'Logins', 'Messages', 'MsgReads', 'SurveyResp'].forEach(function (n) { writeAll_(n, []); });
     var studs = rows_('Students').filter(function (r) { return r[0] !== ''; }), kept = 0;
     if (req.keep === 'g11') {
-      studs = studs.filter(function (r) { return /^11/.test(String(r[5])); }).map(function (r) { r[5] = '12'; r[6] = ''; r[10] = now_(); r[11] = now_(); r[14] = 0; r[15] = ''; r[19] = ''; return r; });
+      studs = studs.filter(function (r) { return /^11/.test(String(r[5])); }).map(function (r) { r[5] = '12'; r[6] = ''; r[10] = now_(); r[11] = now_(); r[14] = 0; r[15] = ''; r[19] = ''; r[21] = 0; r[22] = ''; return r; });
       kept = studs.length;
     } else if (req.keep === 'all') { studs.forEach(function (r) { r[14] = 0; r[15] = ''; }); kept = studs.length; }
     else studs = [];
@@ -744,7 +791,7 @@ function security_(req, user) {
 function dashboard_(req, user) {
   var sm = studentMap_();
   var vis = function (lrn) { var s = sm[String(lrn)]; return s ? canSee_(user, s.section) : user.role === 'admin'; };
-  var hist = rows_('LevelHistory').map(function (r) { return [r[0], String(r[1]), r[3], r[4], r[5], r[6]]; }).filter(function (r) { return vis(r[1]); });
+  var hist = rows_('LevelHistory').map(function (r) { return [r[0], String(r[1]), r[3], r[4], r[5], r[6], r[7] === 'fil' ? 'fil' : 'en']; }).filter(function (r) { return vis(r[1]); });
   return {
     ok: true, generated: now_(),
     dailyFields: DAILY_FIELDS, daily: dailySummary_(function (r) { return vis(r[1]); }),
@@ -801,6 +848,10 @@ function pickCheckers_(cfg, tlist, learner, level, day) {
     var order = (cfg.order || []).filter(function (u) { return tlist.indexOf(u) >= 0; });
     tlist.forEach(function (u) { if (order.indexOf(u) < 0) order.push(u); });
     out = [order[(Number(day) - 1) % order.length]];
+  } else if (cfg.mode === 'equal') { // v1.8: learners divided equally (saved list); a learner added later goes to a teacher picked from the LRN
+    var asg = cfg.lrns || {}, u0 = learner && asg[String(learner.lrn)];
+    if (u0 && tlist.indexOf(u0) >= 0) out = [u0];
+    else if (learner) { var hs = 0, ls = String(learner.lrn); for (var q = 0; q < ls.length; q++) hs = (hs * 31 + ls.charCodeAt(q)) % 9973; out = [tlist.slice().sort()[hs % tlist.length]]; }
   }
   return out.length ? out : tlist; // anything not covered by the split goes to all assigned teachers
 }
@@ -900,7 +951,7 @@ function saveStudents_(req, user) {
       var i = idx[lrn];
       if (i === undefined) {
         var pin = s.newPin ? pinHash_(lrn, s.newPin) : pinHash_(lrn, defaultPin_(lrn));
-        rows.push([lrn, s.last || '', s.first || '', s.middle || '', s.sex || '', s.grade || '', s.section || '', s.level || 'Beginner', pin, s.active !== false, now_(), now_(), '', '', 0, '', normDate_(s.birth), '', '']);
+        rows.push([lrn, s.last || '', s.first || '', s.middle || '', s.sex || '', s.grade || '', s.section || '', s.level || 'Beginner', pin, s.active !== false, now_(), now_(), '', '', 0, '', normDate_(s.birth), '', '', '', s.levelFil || '', 0, '']);
         idx[lrn] = rows.length - 1; added++;
       } else {
         var r = rows[i];
@@ -909,6 +960,7 @@ function saveStudents_(req, user) {
         r[4] = s.sex != null ? s.sex : r[4]; r[5] = s.grade != null ? s.grade : r[5]; r[6] = s.section != null ? s.section : r[6];
         r[7] = s.level || r[7]; if (s.active != null) r[9] = s.active; if (s.newPin) r[8] = pinHash_(lrn, s.newPin); r[11] = now_();
         if (s.birth) r[16] = normDate_(s.birth);
+        if (s.levelFil !== undefined && s.levelFil !== r[20]) { append_('LevelHistory', [now_(), lrn, fullName_({ last: r[1], first: r[2], middle: r[3] }), r[20] || '(not placed)', s.levelFil || '(not placed)', s.reason || 'Edited by teacher', user.name, 'fil']); r[20] = s.levelFil || ''; r[10] = now_(); }
         updated++;
       }
     });
@@ -944,13 +996,15 @@ function setLevels_(req, user) {
     rows.forEach(function (r) {
       var c = ch[String(r[0])];
       if (!c || !canSee_(user, r[6])) return;
+      var fil = (c.subject || req.subject) === 'fil', L = fil ? 20 : 7, C = fil ? 21 : 14, CA = fil ? 22 : 15, sj = fil ? 'fil' : 'en'; // v1.8: English or Filipino level
+      var nm = fullName_({ last: r[1], first: r[2], middle: r[3] });
       if (c.restart) {
-        append_('LevelHistory', [now_(), String(r[0]), fullName_({ last: r[1], first: r[2], middle: r[3] }), r[7], c.level || r[7], (c.reason || 'Retained') + ' — restart from Day 1', user.name]);
-        if (c.level) r[7] = c.level;
-        r[14] = (Number(r[14]) || 0) + 1; r[15] = now_(); r[10] = now_(); r[11] = now_(); n++;
-      } else if (c.level && r[7] !== c.level) {
-        append_('LevelHistory', [now_(), String(r[0]), fullName_({ last: r[1], first: r[2], middle: r[3] }), r[7], c.level, c.reason || '', user.name]);
-        r[7] = c.level; r[10] = now_(); r[11] = now_(); n++;
+        append_('LevelHistory', [now_(), String(r[0]), nm, r[L], c.level || r[L], (c.reason || 'Retained') + ' — restart from Day 1', user.name, sj]);
+        if (c.level) r[L] = c.level;
+        r[C] = (Number(r[C]) || 0) + 1; r[CA] = now_(); r[10] = now_(); r[11] = now_(); n++;
+      } else if (c.level && r[L] !== c.level) {
+        append_('LevelHistory', [now_(), String(r[0]), nm, r[L] || '(not placed)', c.level, c.reason || '', user.name, sj]);
+        r[L] = c.level; r[10] = now_(); r[11] = now_(); n++;
       }
     });
     writeAll_('Students', rows);

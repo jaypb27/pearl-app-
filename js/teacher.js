@@ -2,7 +2,26 @@
 (function () {
   'use strict';
   var P = window.P, esc = P.esc;
-  var T = P.T = { tab: 'dash', dash: null, f: { section: '', level: '', week: 1, watchDay: 0, imp: 'prepost' } };
+  var T = P.T = { tab: 'dash', _dash: null, f: { section: '', level: '', week: 1, watchDay: 0, imp: 'prepost' } };
+  /* v1.8: T.dash is the dashboard data of the subject being viewed (English or Filipino); T._dash keeps everything */
+  var dashMemo = {};
+  Object.defineProperty(T, 'dash', {
+    configurable: true,
+    set: function (v) { T._dash = v; dashMemo = {}; },
+    get: function () {
+      var d = T._dash; if (!d || !P.hasFil()) return d;
+      var sj = P.subjNow();
+      if (dashMemo.src === d && dashMemo.sj === sj && dashMemo.L === P.state.lessons && dashMemo.A === P.state.assessments) return dashMemo.out;
+      var ls = {}, as = {}; P.state.lessons.forEach(function (l) { ls[l.id] = P.subjOf(l); }); P.state.assessments.forEach(function (a) { as[a.id] = P.subjOf(a); });
+      var out = Object.assign({}, d, {
+        daily: (d.daily || []).filter(function (r) { return (ls[r.lessonId] || (String(r.lessonId).indexOf('F') === 0 ? 'fil' : 'en')) === sj; }),
+        results: (d.results || []).filter(function (r) { return (as[r.assessmentId] || 'en') === sj; }),
+        levelHistory: (d.levelHistory || []).filter(function (r) { return (r[6] || 'en') === sj; })
+      });
+      dashMemo = { src: d, sj: sj, L: P.state.lessons, A: P.state.assessments, out: out };
+      return out;
+    }
+  });
   var TYPE_LBL = { pre: 'Pre-Test', post: 'Post-Test', releveling: 'Releveling Exam', monthly: 'Monthly Long Quiz', exam: 'Term Exam', other: 'Other' };
   function S() { return P.state.settings; }
   function user() { return (P.state.session || {}).user || {}; }
@@ -10,7 +29,13 @@
 
   /* ---------------- data ---------------- */
   function mySections() { var s = String(user().sections || 'ALL'); return isAdmin() || /\ball\b/i.test(s) ? null : s.split(',').map(function (x) { return x.trim().toLowerCase(); }); }
-  function visibleStudents() { var ms = mySections(); return P.state.students.filter(function (s) { return !ms || ms.indexOf(String(s.section).toLowerCase()) >= 0; }); }
+  P.visibleStudents = function () { return visibleStudents(); };
+  document.addEventListener('click', function (e) { // v1.8 paper answer sheets
+    if (!P.Paper || !e.target.closest) return;
+    if (e.target.closest('[data-pprint]')) P.Paper.printDialog({});
+    else if (e.target.closest('[data-pscan]')) P.Paper.scanDialog();
+  });
+  function visibleStudents() { var ms = mySections(); return P.studs().filter(function (s) { return !ms || ms.indexOf(String(s.section).toLowerCase()) >= 0; }); }
   function filtered() { return visibleStudents().filter(function (s) { return s.active !== false && (!T.f.section || s.section === T.f.section) && (!T.f.level || s.level === T.f.level); }); }
   function toObjs(fields, rows) { return (rows || []).map(function (r) { var o = {}; fields.forEach(function (f, i) { o[f] = r[i]; }); return o; }); }
   P.loadDash = function (force) {
@@ -18,13 +43,13 @@
     return get.then(function () {
       return P.api('dashboard', {}, 120000).then(function (res) {
         T.dash = { generated: res.generated, daily: toObjs(res.dailyFields, res.daily), results: toObjs(res.resultFields, res.results), levelHistory: res.levelHistory || [] };
-        P.kvSet('dash:' + user().username + (P.state.viewSy || ''), T.dash); return T.dash;
+        P.kvSet('dash:' + user().username + (P.state.viewSy || ''), T._dash); return T.dash;
       }).catch(function (e) { if (!T.dash) T.dash = { daily: [], results: [], levelHistory: [], generated: '' }; if (!e.network) P.toast(e.message, 'bad'); return T.dash; });
     });
   };
   function index(allRounds) {
     var d = T.dash || { daily: [], results: [] }, by = {}, cyc = {};
-    P.state.students.forEach(function (s) { cyc[s.lrn] = Number(s.cycle) || 0; });
+    P.studs().forEach(function (s) { cyc[s.lrn] = Number(s.cycle) || 0; });
     d.daily.forEach(function (r) { if (!allRounds && (Number(r.cycle) || 0) !== (cyc[r.lrn] || 0)) return; (by[r.lrn] = by[r.lrn] || []).push(r); });
     return by;
   }
@@ -58,20 +83,26 @@
     shell();
     P.loadDash().then(function () { if (P.$('#t-body')) body(); });
   };
-  var TABS = [['dash', 'chart', 'Dashboard'], ['progress', 'calendar', 'Progress Chart'], ['checking', 'check', 'Checking'], ['messages', 'chat', 'Messages'], ['students', 'users', 'Learners'], ['tests', 'clipboard', 'Tests'], ['materials', 'book', 'Materials'], ['reports', 'printer', 'Reports'], ['teachers', 'award', 'Teachers'], ['security', 'shield', 'Security'], ['settings', 'settings', 'Settings']];
-  var TITLES = { dash: 'Dashboard', progress: 'Progress Chart', checking: 'Checking', messages: 'Messages', students: 'Learners', tests: 'Tests & Assessments', materials: 'Learning Materials', reports: 'Reports', security: 'Security & Devices', teachers: 'Teachers & Recognition', settings: 'Settings' };
+  var TABS = [['dash', 'chart', 'Dashboard'], ['progress', 'calendar', 'Progress Chart'], ['checking', 'check', 'Checking'], ['messages', 'chat', 'Messages'], ['students', 'users', 'Learners'], ['tests', 'clipboard', 'Tests'], ['materials', 'book', 'Materials'], ['reports', 'printer', 'Reports'], ['survey', 'star', 'Survey'], ['teachers', 'award', 'Teachers'], ['security', 'shield', 'Security'], ['settings', 'settings', 'Settings']];
+  var TITLES = { dash: 'Dashboard', progress: 'Progress Chart', checking: 'Checking', messages: 'Messages', survey: 'Survey', students: 'Learners', tests: 'Tests & Assessments', materials: 'Learning Materials', reports: 'Reports', security: 'Security & Devices', teachers: 'Teachers & Recognition', settings: 'Settings' };
   function shell() {
     var u = user();
     P.$('#app').innerHTML = P.topbar('<button class="icon-btn" data-refresh title="Refresh data">' + P.icon('refresh', 20) + '</button><button class="icon-btn" data-out title="Log out">' + P.icon('logout', 20) + '</button>') +
-      '<div class="t-shell"><aside class="side">' + yearPicker() + '<div class="nav">' + TABS.map(function (t) { return '<button class="tab ' + (T.tab === t[0] ? 'on' : '') + '" data-tab="' + t[0] + '">' + P.icon(t[1], 19) + '<span>' + t[2] + '</span></button>'; }).join('') + '</div>' +
+      '<div class="t-shell"><aside class="side">' + yearPicker() + subjPicker() + '<div class="nav">' + TABS.map(function (t) { return '<button class="tab ' + (T.tab === t[0] ? 'on' : '') + '" data-tab="' + t[0] + '">' + P.icon(t[1], 19) + '<span>' + t[2] + '</span></button>'; }).join('') + '</div>' +
       '<div class="who"><b style="color:var(--ink-2)">' + esc(u.name || u.username) + '</b><br>' + (u.role === 'admin' ? 'Program Coordinator' : 'Teacher') + '<br>Sections: ' + esc(u.sections || 'ALL') + '</div></aside>' +
-      '<main class="t-main">' + (P.state.viewSy ? '<div class="arch-bar">' + P.icon('book', 18) + '<span class="grow">Viewing <b>SY ' + esc(P.state.settings.schoolYear) + '</b> (archived). You can view, print reports and finish checking, but not change records.</span><button class="btn sm" data-exit-year>Back to current year</button></div>' : '') + '<div class="wrap"><div class="page-h"><h2 id="t-title">' + esc(TITLES[T.tab] || '') + '</h2></div><div id="t-body"><div class="empty">Loading…</div></div></div>' + P.credit() + '</main></div>';
-    P.$$('.side [data-tab]').forEach(function (b) { b.onclick = function () { T.tab = b.dataset.tab; P.$$('.side [data-tab]').forEach(function (x) { x.classList.toggle('on', x === b); }); P.$('#t-title').textContent = TITLES[T.tab] || ''; body(); window.scrollTo(0, 0); }; });
+      '<main class="t-main">' + (P.state.viewSy ? '<div class="arch-bar">' + P.icon('book', 18) + '<span class="grow">Viewing <b>SY ' + esc(P.state.settings.schoolYear) + '</b> (archived). You can view, print reports and finish checking, but not change records.</span><button class="btn sm" data-exit-year>Back to current year</button></div>' : '') + '<div class="wrap"><div class="page-h"><h2 id="t-title">' + esc(titleOf(T.tab)) + '</h2></div><div id="t-body"><div class="empty">Loading…</div></div></div>' + P.credit() + '</main></div>';
+    P.$$('.side [data-tab]').forEach(function (b) { b.onclick = function () { T.tab = b.dataset.tab; P.$$('.side [data-tab]').forEach(function (x) { x.classList.toggle('on', x === b); }); P.$('#t-title').textContent = titleOf(T.tab); body(); window.scrollTo(0, 0); }; });
     P.$('[data-out]').onclick = function () { exitYear(true); P.logout(); };
     if (!P.state.viewSy) loadMsgs().catch(function () { msgBadge(); });
+    P.$$('[data-tsubj]').forEach(function (b) { b.onclick = function () { if (b.dataset.tsubj === P.subjNow()) return; P.setSubj(b.dataset.tsubj); T.f.level = ''; P.$$('[data-tsubj]').forEach(function (x) { x.classList.toggle('on', x === b); }); P.$('#t-title').textContent = titleOf(T.tab); body(); }; });
     var yp = P.$('[data-year]'); if (yp) yp.onchange = function () { if (yp.value === 'current') exitYear(); else enterYear(yp.value); };
     var ex = P.$('[data-exit-year]'); if (ex) ex.onclick = function () { exitYear(); };
     P.$('[data-refresh]').onclick = function (e) { var b = e.currentTarget; b.classList.add('spin'); P.sync({ silent: true }).then(function () { return P.loadDash(true); }).then(function () { b.classList.remove('spin'); body(); P.toast('Data refreshed', 'ok'); }); };
+  }
+  function titleOf(t) { return (TITLES[t] || '') + (P.hasFil() && ['dash', 'progress', 'checking', 'students', 'tests', 'materials', 'reports'].indexOf(t) >= 0 ? ' · ' + P.subjName(P.subjNow()) : ''); }
+  function subjPicker() {
+    if (!P.hasFil()) return '';
+    return '<div class="subj-pick"><label class="f">Program</label><div class="subj-seg sm">' + P.subjects().map(function (k) { return '<button data-tsubj="' + k + '" class="' + (P.subjNow() === k ? 'on' : '') + '">' + esc(P.subjName(k)) + '</button>'; }).join('') + '</div></div>';
   }
   /* ---------- school years ---------- */
   function archives() { return ((T.stash ? T.stash.settings : P.state.settings).archives || []).slice().reverse(); }
@@ -134,8 +165,8 @@
   }
 
   function body() {
-    if (!T.dash && ['settings', 'teachers', 'security', 'materials', 'messages'].indexOf(T.tab) < 0) { var el = P.$('#t-body'); if (el) el.innerHTML = '<div class="empty">Loading…</div>'; P.loadDash(true).then(function () { if (T.dash) body(); }); return; }
-    var fn = { dash: tDash, progress: tProgress, checking: tChecking, security: tSecurity, teachers: tTeachers, students: tStudents, tests: tTests, materials: tMaterials, reports: tReports, settings: tSettings, messages: tMessages }[T.tab];
+    if (!T.dash && ['settings', 'teachers', 'security', 'materials', 'messages', 'survey'].indexOf(T.tab) < 0) { var el = P.$('#t-body'); if (el) el.innerHTML = '<div class="empty">Loading…</div>'; P.loadDash(true).then(function () { if (T.dash) body(); }); return; }
+    var fn = { dash: tDash, progress: tProgress, checking: tChecking, security: tSecurity, teachers: tTeachers, students: tStudents, tests: tTests, materials: tMaterials, reports: tReports, settings: tSettings, messages: tMessages, survey: function (root) { P.Survey.tab(root, { isAdmin: isAdmin }); } }[T.tab];
     try { fn(P.$('#t-body')); } catch (e) { console.error(e); P.$('#t-body').innerHTML = '<div class="card">Error: ' + esc(e.message) + '</div>'; }
   }
   P.tBody = body;
@@ -161,8 +192,9 @@
     var h = filterBar();
     h += '<div class="grid g4">' + kpi(st.length, 'Learners') + kpi(P.pct(done, possible) + '%', 'Task completion (Days 1–' + R + ')') + kpi(avgs.length ? Math.round(P.avg(avgs)) + '%' : '—', 'Average quiz score') + kpi(todayN, 'Finished a pearl today') +
       kpi(P.sum(stats.map(function (o) { return o.x.audio; })), 'Audio recordings') + kpi(P.sum(stats.map(function (o) { return o.x.written; })), 'Written tasks') + kpi((T.dash.daily || []).filter(function (r) { return !r.grade && st.some(function (s) { return s.lrn === r.lrn; }); }).length, 'Waiting to be checked') + (function () { var a = (T.dash.daily || []).filter(function (r) { return st.some(function (s) { return s.lrn === r.lrn; }); }); return kpi(a.length ? Math.round(a.filter(function (r) { return r.grade; }).length / a.length * 100) + '%' : '—', 'Work checked by teachers'); })() + '</div>';
-    h += '<div class="card" style="margin-top:12px"><h3>Learners by reading level</h3><div class="lvl-bars">' + P.LEVELS.map(function (l) { var n = (lv[l] || []).length; return n ? '<i style="width:' + P.pct(n, st.length) + '%;background:var(--' + l.slice(0, 3).toLowerCase() + ')" title="' + l + ': ' + n + '"></i>' : ''; }).join('') + '</div>' +
-      '<div class="row" style="margin-top:8px">' + P.LEVELS.map(function (l) { var n = (lv[l] || []).length; return '<span class="small"><span class="dot" style="background:var(--' + l.slice(0, 3).toLowerCase() + ')"></span> <b>' + esc(P.alias(l)) + '</b>: ' + n + ' (' + P.pct(n, st.length) + '%)</span>'; }).join('') + '</div></div>';
+    h += '<div class="card" style="margin-top:12px"><h3>Learners by reading level' + (P.hasFil() ? ' · ' + esc(P.subjName(P.subjNow())) : '') + '</h3><div class="lvl-bars">' + P.LEVELS.map(function (l) { var n = (lv[l] || []).length; return n ? '<i style="width:' + P.pct(n, st.length) + '%;background:var(--' + l.slice(0, 3).toLowerCase() + ')" title="' + l + ': ' + n + '"></i>' : ''; }).join('') + ((lv[''] || []).length ? '<i style="width:' + P.pct(lv[''].length, st.length) + '%;background:#CFCFCF" title="Not yet placed: ' + lv[''].length + '"></i>' : '') + '</div>' +
+      '<div class="row" style="margin-top:8px">' + P.LEVELS.map(function (l) { var n = (lv[l] || []).length; return '<span class="small"><span class="dot" style="background:var(--' + l.slice(0, 3).toLowerCase() + ')"></span> <b>' + esc(P.alias(l)) + '</b>: ' + n + ' (' + P.pct(n, st.length) + '%)</span>'; }).join('') +
+      ((lv[''] || []).length ? '<span class="small"><span class="dot" style="background:#BBB"></span> <b>Not yet placed</b>: ' + lv[''].length + ' (' + P.pct(lv[''].length, st.length) + '%) <button class="btn ghost xs" data-placeall>Place them…</button></span>' : '') + '</div></div>';
     // v1.6: reading skills from the daily quizzes of the filtered learners
     var inF = {}; st.forEach(function (x) { inF[x.lrn] = 1; });
     var dsk = P.Analysis.daily((T.dash.daily || []).filter(function (d) { return inF[d.lrn]; }));
@@ -182,7 +214,7 @@
     // WATCH + most improved
     var watch = (T.dash.daily || []).filter(function (r) { return Number(r.day) === wd && st.some(function (s) { return s.lrn === r.lrn; }); });
     watch = P.sortBy(watch, function (r) { return r.completedAt; }).slice(0, 10);
-    var sm = {}; P.state.students.forEach(function (s) { sm[s.lrn] = s; });
+    var sm = {}; P.studs().forEach(function (s) { sm[s.lrn] = s; });
     h += '<div class="grid g2" style="margin-top:12px"><div class="card"><div class="row between"><h3 style="margin:0">' + P.icon('clock', 18) + ' ' + esc(S().watchName) + ': First to Submit</h3><select class="in" style="max-width:120px" data-f="watchDay">' + Array.from({ length: Math.max(latestDay, 1) }, function (_, i) { return '<option value="' + (i + 1) + '" ' + (wd === i + 1 ? 'selected' : '') + '>Day ' + (i + 1) + '</option>'; }).join('') + '</select></div><p class="tiny muted">' + esc(S().watchFull) + '</p>' +
       (watch.length ? '<div class="board"><ol>' + watch.map(function (r, i) { var s = sm[r.lrn] || {}; return '<li><span class="rank r' + (i + 1) + '">' + (i + 1) + '</span><span class="grow"><span class="name" data-stu="' + esc(r.lrn) + '">' + esc(P.name(s)) + '</span><div class="tiny muted">' + esc(s.section) + ' · ' + esc(r.level) + '</div></span><span class="small">' + esc(P.fmtDate(r.completedAt, true)) + (flagTime(r) ? ' <span title="Device clock looks wrong (submitted time is later than upload time)">⚠️</span>' : '') + '</span></li>'; }).join('') + '</ol></div>' : '<p class="muted small">No submissions for this day yet.</p>') + '</div>';
     h += '<div class="card"><div class="row between"><h3 style="margin:0">' + P.icon('trending', 18) + ' Most Improved</h3><div class="seg"><button data-imp="prepost" class="' + (T.f.imp === 'prepost' ? 'on' : '') + '">Pre → Post</button><button data-imp="trend" class="' + (T.f.imp === 'trend' ? 'on' : '') + '">Quiz trend</button></div></div>' + improvedList(st, by, 8) + '</div></div>';
@@ -194,6 +226,7 @@
       listCard(P.icon('alert', 18) + ' Needs support (avg < 60%)', low.slice(0, 12), function (o) { return o.x.avg + '%'; }, low.length) +
       listCard(P.icon('award', 18) + ' Ready for releveling? (last 10 ≥ 85%)', cand.slice(0, 12), function (o) { return o.x.recent + '%'; }, cand.length) + '</div>';
     root.innerHTML = h; bindFilters(root); bindStu(root);
+    var pa = P.$('[data-placeall]', root); if (pa) pa.onclick = function () { groupMoveDialog(function () { body(); }, { subj: P.subjNow(), from: '' }); };
     var dk = P.$('[data-dsk]', root); if (dk) dk.onclick = function () { P.Reports.open('dailySkills', { section: T.f.section, level: T.f.level, daily: T.dash.daily || [] }); };
     P.$$('[data-imp]', root).forEach(function (b) { b.onclick = function () { T.f.imp = b.dataset.imp; body(); }; });
   }
@@ -247,7 +280,7 @@
     { key: 'encouraging', icon: 'pen', title: 'Most Encouraging Teacher', desc: 'Wrote the most personal feedback comments', pick: function (ts) { return top(ts.filter(function (t) { return t.comments > 0; }), function (t) { return t.comments; }); }, val: function (t) { return t.comments + ' comments'; } },
     { key: 'engaged', icon: 'trending', title: 'Most Engaged Sections', desc: 'Highest learner completion in the assigned sections', pick: function (ts) { return top(ts.filter(function (t) { return t.learners >= 5 && t.engagement != null; }), function (t) { return t.engagement; }); }, val: function (t) { return t.engagement + '% completion'; } }
   ];
-  var SPLIT_LBL = { shared: 'Shared by all', level: 'Split by level', name: 'Split by learner name', day: 'Split by day (odd/even)' };
+  var SPLIT_LBL = { shared: 'Shared by all', level: 'Split by level', name: 'Split by learner name', day: 'Split by day (odd/even)', equal: 'Split equally' };
   P.SPLIT_LBL = SPLIT_LBL;
   function top(arr, fn) { if (!arr.length) return []; var m = Math.max.apply(null, arr.map(fn)); return arr.filter(function (t) { return fn(t) === m; }); }
   function fmtHrs(h) { return h == null ? '—' : h < 1 ? Math.round(h * 60) + ' min' : h < 48 ? (Math.round(h * 10) / 10) + ' hrs' : Math.round(h / 24) + ' days'; }
@@ -295,7 +328,7 @@
     root.innerHTML = '<div class="empty">Loading phone & activity report…</div>';
     var days = T.f.secDays || 30;
     P.api('security', { days: days }, 120000).then(function (r) {
-      var sm = {}; P.state.students.forEach(function (s) { sm[s.lrn] = s; });
+      var sm = {}; P.studs().forEach(function (s) { sm[s.lrn] = s; });
       var vis = {}; filtered().forEach(function (s) { vis[s.lrn] = 1; });
       var shared = r.shared || [];
       var multi = r.devices.filter(function (d) { return d.lrns.length > 1 && d.lrns.some(function (l) { return vis[l]; }); });
@@ -363,6 +396,7 @@
     var tests = (T.dash.results || []).filter(function (r) { return sm[r.lrn] && Number(r.manualPending) > 0 && !r.grade && (!onlyMine || P.assignees(sm[r.lrn], r.level, 0).indexOf(me) >= 0); });
     var h = filterBar('<select class="in" style="max-width:140px" data-f="checkDay"><option value="0">All days</option>' + Object.keys(days).sort(function (a, b) { return a - b; }).map(function (d) { return '<option value="' + d + '" ' + (Number(d) === cd ? 'selected' : '') + '>Day ' + d + '</option>'; }).join('') + '</select>');
     var assignedNames = function (r) { return P.assignees(sm[r.lrn], r.level, r.day).map(P.userName); };
+    if (!P.state.viewSy) h += '<div class="card paper-bar"><div class="grow"><b>📄 Learners without a phone?</b><div class="small muted">Print paper answer sheets for tests and daily quizzes, then scan them to record the scores.</div></div><button class="btn soft sm" data-pprint>🖨 Paper sheets</button><button class="btn sm" data-pscan>📷 Scan sheets</button></div>';
     var allMine = (T.dash.daily || []).filter(function (r) { return sm[r.lrn] && (isAdmin() || isMine(r)); });
     var chk = allMine.filter(function (r) { return r.grade; }).length;
     if (!isAdmin()) h += '<div class="seg" style="margin-bottom:12px"><button data-mine="1" class="' + (onlyMine ? 'on' : '') + '">Assigned to me</button><button data-mine="0" class="' + (onlyMine ? '' : 'on') + '">All my sections</button></div>';
@@ -403,7 +437,7 @@
 
   /* ---------------- STUDENT MODAL ---------------- */
   function studentModal(lrn) {
-    var s = P.state.students.find(function (x) { return x.lrn === lrn; }); if (!s) return;
+    var s = P.studs().find(function (x) { return x.lrn === lrn; }); if (!s) return;
     var m = P.modal(esc(P.name(s)), '<div class="empty">Loading learner\'s work…</div>', { wide: true });
     var paint = function (det, offline) {
       var by = index(), x = studentStats(s, by[s.lrn]), pp = prePost(s.lrn);
@@ -524,18 +558,67 @@
     };
   }
 
-  function levelDialog(list, reason, done) {
-    var m = P.modal('Change reading level', '<p>' + list.length + ' learner(s): ' + esc(list.slice(0, 5).map(P.name).join('; ')) + (list.length > 5 ? '…' : '') + '</p><div class="field"><label class="f">New level</label><select class="in" id="nl">' + P.LEVELS.map(function (l) { return '<option value="' + l + '">' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></div><div class="field"><label class="f">Reason</label><input class="in" id="nr" value="' + esc(reason || '') + '" placeholder="e.g., Passed Term 1 releveling exam"></div><p class="small muted">Learners will receive materials for the new level starting with their next pearl.</p>', { foot: '<button class="btn" id="ok">Save</button>' });
+  /* v1.8: move selected learners to another level — English or Filipino */
+  function levelDialog(list, reason, done, subj) {
+    var o = { subj: subj || P.subjNow(), lv: '', reason: reason || '' };
+    var m = P.modal('Move to another level', '', { foot: '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="ok">Move</button>' });
+    var mb = P.$('.mb', m);
+    var paint = function () {
+      var raw = list.map(function (s) { return P.state.students.find(function (x) { return x.lrn === s.lrn; }) || s; });
+      var cur = P.groupBy(raw, function (s) { return P.lvOf(s, o.subj) || 'Not yet placed'; });
+      mb.innerHTML = '<p style="margin-top:0"><b>' + list.length + '</b> learner(s): ' + esc(list.slice(0, 6).map(P.name).join('; ')) + (list.length > 6 ? '…' : '') + '</p>' +
+        (P.hasFil() ? '<div class="field"><label class="f">Which program?</label><div class="subj-seg sm">' + P.subjects().map(function (k) { return '<button type="button" data-ls="' + k + '" class="' + (o.subj === k ? 'on' : '') + '">' + esc(P.subjName(k)) + '</button>'; }).join('') + '</div></div>' : '') +
+        '<p class="small muted">Now: ' + Object.keys(cur).map(function (k) { return esc(k) + ' ' + cur[k].length; }).join(' · ') + '</p>' +
+        '<div class="field"><label class="f">Move to</label><select class="in" id="nl"><option value="">— choose a level —</option>' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (o.lv === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="field"><label class="f">Reason</label><input class="in" id="nr" value="' + esc(o.reason) + '" placeholder="e.g., Passed the releveling exam / Filipino diagnostic result"></div><p class="small muted">Learners get materials for the new level starting with their next pearl. The change is recorded in the Releveling Report.</p>';
+      P.$$('[data-ls]', mb).forEach(function (b) { b.onclick = function () { o.lv = P.$('#nl', mb).value; o.reason = P.$('#nr', mb).value; o.subj = b.dataset.ls; paint(); }; });
+    };
+    paint();
     m.querySelector('#ok').onclick = function (e) {
-      var lv = m.querySelector('#nl').value, rs = m.querySelector('#nr').value; P.busy(e.target, true);
-      P.api('setLevels', { changes: list.map(function (s) { return { lrn: s.lrn, level: lv, reason: rs }; }) }).then(function (r) { m.close(); P.toast(r.count + ' learner(s) moved to ' + lv + ' ✓', 'ok'); return P.pull(); }).then(function () { done && done(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
+      var lv = P.$('#nl', mb).value, rs = P.$('#nr', mb).value; if (!lv) return P.toast('Choose the level to move them to.');
+      P.busy(e.target, true);
+      P.api('setLevels', { subject: o.subj, changes: list.map(function (s) { return { lrn: s.lrn, level: lv, reason: rs, subject: o.subj }; }) }).then(function (r) { m.close(); P.toast(r.count + ' learner(s) moved to ' + lv + (P.hasFil() ? ' (' + P.subjName(o.subj) + ')' : '') + ' ✓', 'ok'); return P.pull(); }).then(function () { return P.loadDash(true); }).then(function () { done && done(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
   }
-  var EVT = { login: 'Logins', 'login-offline': 'Offline logins', 'left-app': 'Left the app', 'screenshot-key': 'Screenshot key', 'copy-attempt': 'Copy attempts', 'print-attempt': 'Print attempts', 'blocked-other-phone': 'Blocked: other phone', 'blocked-phone-used': 'Blocked: phone of another learner', 'other-phone-submit': 'Work sent from another phone', 'other-phone-test': 'Test sent from another phone', 'phone-reset': 'Phone reset by teacher', 'test-auto-submit': 'Test auto-submitted', 'test-exit-try': 'Tried to leave a test', 'test-resumed': 'Reopened an unfinished test' };
+  /* v1.8: move a whole group: sections × current level → new level */
+  function groupMoveDialog(done, preset) {
+    preset = preset || {};
+    var secs = P.sections().filter(function (x) { return visibleStudents().some(function (s) { return s.section === x; }); });
+    var o = { subj: preset.subj || P.subjNow(), secs: {}, from: preset.from != null ? preset.from : '*', to: '', reason: '' };
+    (preset.secs || (T.f.section ? [T.f.section] : secs)).forEach(function (x) { o.secs[x] = true; });
+    var m = P.modal('Move a whole group to another level', '', { wide: true, foot: '<span class="small muted grow" id="gcount"></span><button class="btn ghost" data-x>Cancel</button><button class="btn" id="gok">Move</button>' });
+    var mb = P.$('.mb', m);
+    var who = function () { return P.state.students.filter(function (s) { if (s.active === false || !o.secs[s.section]) return false; var cur = P.lvOf(s, o.subj) || ''; return o.from === '*' || cur === o.from; }).filter(function (s) { return visibleStudents().some(function (v) { return v.lrn === s.lrn; }); }); };
+    var paint = function () {
+      mb.innerHTML = (P.hasFil() ? '<div class="field"><label class="f">Which program?</label><div class="subj-seg sm">' + P.subjects().map(function (k) { return '<button type="button" data-gs="' + k + '" class="' + (o.subj === k ? 'on' : '') + '">' + esc(P.subjName(k)) + '</button>'; }).join('') + '</div></div>' : '') +
+        '<div class="field"><label class="f">Sections</label><div class="pick-list cols">' + secs.map(function (x) { return '<label class="check small"><input type="checkbox" data-gsec="' + esc(x) + '" ' + (o.secs[x] ? 'checked' : '') + '> ' + esc(x) + '</label>'; }).join('') + '</div><div class="row" style="gap:6px;margin-top:6px"><button class="btn ghost xs" data-gall>All sections</button><button class="btn ghost xs" data-gnone>None</button></div></div>' +
+        '<div class="grid g2"><div class="field"><label class="f">Learners who are now in</label><select class="in" id="gfrom"><option value="*" ' + (o.from === '*' ? 'selected' : '') + '>Any level</option>' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (o.from === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '<option value="" ' + (o.from === '' ? 'selected' : '') + '>Not yet placed</option></select></div>' +
+        '<div class="field"><label class="f">Move them to</label><select class="in" id="gto"><option value="">— choose a level —</option>' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (o.to === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></div></div>' +
+        '<div class="field"><label class="f">Reason</label><input class="in" id="grs" value="' + esc(o.reason) + '" placeholder="e.g., Filipino diagnostic test result, start of Term 2"></div>';
+      P.$$('[data-gs]', mb).forEach(function (b) { b.onclick = function () { keep(); o.subj = b.dataset.gs; paint(); }; });
+      P.$$('[data-gsec]', mb).forEach(function (el) { el.onchange = function () { o.secs[el.dataset.gsec] = el.checked; count(); }; });
+      P.$('[data-gall]', mb).onclick = function () { keep(); secs.forEach(function (x) { o.secs[x] = true; }); paint(); };
+      P.$('[data-gnone]', mb).onclick = function () { keep(); o.secs = {}; paint(); };
+      P.$('#gfrom', mb).onchange = function () { keep(); count(); };
+      count();
+    };
+    var keep = function () { o.from = P.$('#gfrom', mb).value; o.to = P.$('#gto', mb).value; o.reason = P.$('#grs', mb).value; };
+    var count = function () { keep(); var n = who().length; P.$('#gcount', m).innerHTML = '<b>' + n + '</b> learner' + (n === 1 ? '' : 's') + ' will be moved'; return n; };
+    paint();
+    P.$('#gok', m).onclick = function (e) {
+      keep(); var list = who(); if (!o.to) return P.toast('Choose the level to move them to.'); if (!list.length) return P.toast('No learners match.');
+      P.confirm('Move <b>' + list.length + '</b> learner(s) to <b>' + esc(o.to) + '</b>' + (P.hasFil() ? ' in <b>' + esc(P.subjName(o.subj)) + '</b>' : '') + '?', 'Move').then(function (ok) {
+        if (!ok) return; P.busy(e.target, true);
+        P.api('setLevels', { subject: o.subj, changes: list.map(function (s) { return { lrn: s.lrn, level: o.to, reason: o.reason || 'Moved as a group', subject: o.subj }; }) }).then(function (r) { m.close(); P.toast(r.count + ' learner(s) moved to ' + o.to + ' ✓', 'ok'); return P.pull(); }).then(function () { return P.loadDash(true); }).then(function () { done && done(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
+      });
+    };
+  }
+  P.groupMoveDialog = groupMoveDialog;
+  var EVT = { login: 'Logins', 'login-offline': 'Offline logins', 'left-app': 'Left the app', 'overlay-app': 'Pop-up app over a test', 'split-screen': 'Split screen in a test', 'paste-attempt': 'Paste attempts in a test', 'screenshot-key': 'Screenshot key', 'copy-attempt': 'Copy attempts', 'print-attempt': 'Print attempts', 'blocked-other-phone': 'Blocked: other phone', 'blocked-phone-used': 'Blocked: phone of another learner', 'other-phone-submit': 'Work sent from another phone', 'other-phone-test': 'Test sent from another phone', 'phone-reset': 'Phone reset by teacher', 'test-auto-submit': 'Test auto-submitted', 'test-exit-try': 'Tried to leave a test', 'test-resumed': 'Reopened an unfinished test' };
   P.EVT = EVT;
   function restartDialog(list, done) {
     P.confirm('Restart <b>' + list.length + '</b> learner(s) from <b>Day 1</b> in their current level? Their earlier work stays in the records (as Round 1), and the progress chart will show the new round.', 'Restart').then(function (ok) {
-      if (!ok) return; P.api('setLevels', { changes: list.map(function (s) { return { lrn: s.lrn, restart: true, reason: 'Retained by teacher' }; }) }).then(function () { return P.pull(); }).then(function () { P.toast('Restarted from Day 1 ✓', 'ok'); done && done(); }).catch(function (e) { P.toast(e.message, 'bad'); });
+      if (!ok) return; P.api('setLevels', { subject: P.subjNow(), changes: list.map(function (s) { return { lrn: s.lrn, restart: true, reason: 'Retained by teacher' }; }) }).then(function () { return P.pull(); }).then(function () { P.toast('Restarted from Day 1 ✓', 'ok'); done && done(); }).catch(function (e) { P.toast(e.message, 'bad'); });
     });
   }
   function resetPhone(list, done) {
@@ -558,7 +641,7 @@
     var q = (T.f.q || '').toLowerCase(), by = index();
     var st = P.sortBy(visibleStudents().filter(function (s) { return (!T.f.section || s.section === T.f.section) && (!T.f.level || s.level === T.f.level) && (!q || (P.name(s) + ' ' + s.lrn).toLowerCase().indexOf(q) >= 0); }), function (s) { return (s.section || '') + '|' + P.name(s); });
     var h = filterBar('<input class="in" style="max-width:220px" id="q" placeholder="Search name or LRN" value="' + esc(T.f.q || '') + '">');
-    h += '<div class="row" style="margin-bottom:10px"><button class="btn sm" data-add>＋ Add learner</button><button class="btn soft sm" data-imp>⇪ Import list</button><button class="btn soft sm" data-cards>🪪 Print login cards</button><span class="grow"></span><span class="small muted" id="selc"></span><button class="btn ghost sm" data-bl>Set level</button><button class="btn ghost sm" data-bp>Reset PIN</button><button class="btn ghost sm" data-bph>Reset phone</button><button class="btn ghost sm" data-brs>Restart Day 1</button><button class="btn ghost sm" data-bd style="color:var(--bad);border-color:var(--bad)">Remove</button></div>';
+    h += '<div class="row" style="margin-bottom:10px"><button class="btn sm" data-add>＋ Add learner</button><button class="btn soft sm" data-imp>⇪ Import list</button><button class="btn soft sm" data-cards>🪪 Print login cards</button><span class="grow"></span><span class="small muted" id="selc"></span><button class="btn ghost sm" data-bpaper>🖨 Paper sheets</button><button class="btn ghost sm" data-bl>Move level</button><button class="btn ghost sm" data-bgrp>Move a whole group…</button><button class="btn ghost sm" data-bp>Reset PIN</button><button class="btn ghost sm" data-bph>Reset phone</button><button class="btn ghost sm" data-brs>Restart Day 1</button><button class="btn ghost sm" data-bd style="color:var(--bad);border-color:var(--bad)">Remove</button></div>';
     h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th><input type="checkbox" id="all"></th><th>Learner</th><th>LRN</th><th>Sex</th><th>Grade & Section</th><th>Level</th><th class="c">Phone</th><th class="c">Pearls</th><th class="c">Avg</th><th></th></tr></thead><tbody>' +
       st.map(function (s) { var x = studentStats(s, by[s.lrn]); return '<tr><td><input type="checkbox" data-sel="' + esc(s.lrn) + '" ' + (sel[s.lrn] ? 'checked' : '') + '></td><td><span class="name" data-stu="' + esc(s.lrn) + '">' + esc(P.name(s)) + '</span>' + (s.active === false ? ' <span class="chip gray">inactive</span>' : '') + '</td><td class="small">' + esc(s.lrn) + '</td><td>' + esc(s.sex) + '</td><td>' + esc(s.section) + '</td><td>' + P.lvChip(s.level) + (Number(s.cycle) ? ' <span class="chip gray" title="Restarted">R' + (Number(s.cycle) + 1) + '</span>' : '') + '</td><td class="c">' + (s.device ? '<span title="' + esc(s.deviceInfo || '') + '" style="color:var(--ok)">' + P.icon('phone', 15) + '</span>' : '<span class="muted">—</span>') + '</td><td class="c">' + x.doneDays + '</td><td class="c">' + (x.avg != null ? x.avg + '%' : '—') + '</td><td><button class="btn xs soft" data-edit="' + esc(s.lrn) + '">Edit</button></td></tr>'; }).join('') +
       '</tbody></table></div><p class="small muted">' + st.length + ' learner(s) shown. Default PIN for new learners = last 4 digits of the LRN.</p>';
@@ -568,8 +651,10 @@
     P.$('#q').oninput = function (e) { T.f.q = e.target.value; clearTimeout(T._qt); T._qt = setTimeout(function () { body(); var i = P.$('#q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 300); };
     P.$('#all').onchange = function (e) { st.forEach(function (s) { sel[s.lrn] = e.target.checked; }); P.$$('[data-sel]').forEach(function (c) { c.checked = e.target.checked; }); selCount(); };
     P.$$('[data-sel]').forEach(function (c) { c.onchange = function () { sel[c.dataset.sel] = c.checked; selCount(); }; });
-    var chosen = function () { return P.state.students.filter(function (s) { return sel[s.lrn]; }); };
-    P.$('[data-bl]').onclick = function () { if (!selCount()) return P.toast('Select learners first'); levelDialog(chosen(), '', function () { sel = {}; body(); }); };
+    var chosen = function () { return P.studs().filter(function (s) { return sel[s.lrn]; }); };
+    P.$('[data-bl]').onclick = function () { if (!selCount()) return P.toast('Tick the learners to move first, or use “Move a whole group…”.'); levelDialog(chosen(), '', function () { sel = {}; body(); }); };
+    P.$('[data-bgrp]').onclick = function () { groupMoveDialog(function () { sel = {}; body(); }); };
+    P.$('[data-bpaper]').onclick = function () { if (!selCount()) return P.Paper.printDialog({}); P.Paper.printDialog({ learners: chosen() }); };
     P.$('[data-bp]').onclick = function () { if (!selCount()) return P.toast('Select learners first'); resetPinDialog(chosen()); };
     P.$('[data-bph]').onclick = function () { if (!selCount()) return P.toast('Select learners first'); resetPhone(chosen(), function () { body(); }); };
     P.$('[data-brs]').onclick = function () { if (!selCount()) return P.toast('Select learners first'); restartDialog(chosen(), function () { sel = {}; body(); }); };
@@ -589,13 +674,15 @@
     var f = function (k, l, extra) { return '<div class="field"><label class="f">' + l + '</label><input class="in" id="e_' + k + '" value="' + esc(s[k] || '') + '" ' + (extra || '') + '></div>'; };
     var m = P.modal(isNew ? 'Add learner' : 'Edit learner', f('lrn', 'LRN', 'inputmode="numeric" maxlength="14"') + (isNew ? '' : '<p class="tiny muted" id="e_lrnnote" style="margin:-6px 0 10px">Correct a mistyped LRN here. All of the learner\'s work moves to the new LRN.</p>') + '<div class="grid g3">' + f('last', 'Last name') + f('first', 'First name') + f('middle', 'Middle name') + '</div><div class="grid g3"><div class="field"><label class="f">Sex</label><select class="in" id="e_sex"><option ' + (s.sex === 'M' ? 'selected' : '') + '>M</option><option ' + (s.sex === 'F' ? 'selected' : '') + '>F</option></select></div>' + (function () { var cur = P.gradeOf(s.grade), opts = P.gradesOffered().slice(); if (cur && opts.indexOf(cur) < 0) opts.push(cur); if (!cur && opts.length) cur = opts[0]; return '<div class="field"><label class="f">Grade</label><select class="in" id="e_grade">' + opts.map(function (g) { return '<option value="' + g + '" ' + (g === cur ? 'selected' : '') + '>' + esc(P.gradeName(g)) + '</option>'; }).join('') + '</select></div>'; })() + f('section', 'Section', 'list="secs"') + '</div><datalist id="secs">' + P.sections().map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</datalist>' +
       '<div class="field"><label class="f">Birthday (used to verify “Forgot my PIN”)</label><input class="in" type="date" id="e_birth" value="' + esc(s.birth || '') + '"></div>' +
-      '<div class="field"><label class="f">Reading level</label><select class="in" id="e_level">' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (s.level === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="' + (P.hasFil() ? 'grid g2' : '') + '"><div class="field"><label class="f">' + (P.hasFil() ? esc(P.subjName('en')) + ' reading level' : 'Reading level') + '</label><select class="in" id="e_level">' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (s.level === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></div>' +
+      (P.hasFil() ? '<div class="field"><label class="f">' + esc(P.subjName('fil')) + ' reading level</label><select class="in" id="e_levelFil"><option value="">Not yet placed</option>' + P.LEVELS.map(function (l) { return '<option value="' + l + '" ' + (s.levelFil === l ? 'selected' : '') + '>' + esc(P.alias(l)) + '</option>'; }).join('') + '</select></div>' : '') + '</div>' +
       (isNew ? '' : '<label class="check"><input type="checkbox" id="e_active" ' + (s.active !== false ? 'checked' : '') + '> Active in the program</label>'), { foot: '<button class="btn" id="sv">Save</button>' });
     m.querySelector('#sv').onclick = function (e) {
       var v = function (k) { var el = m.querySelector('#e_' + k); return el ? el.value.trim() : ''; };
       var newLrn = v('lrn').replace(/\D/g, ''), lrnChanged = !isNew && newLrn !== s.lrn;
       var o = { lrn: isNew ? newLrn : s.lrn, last: v('last').toUpperCase(), first: v('first').toUpperCase(), middle: v('middle').toUpperCase(), sex: v('sex'), grade: v('grade'), section: v('section'), level: v('level'), birth: v('birth') };
       if (!isNew) o.active = m.querySelector('#e_active').checked;
+      if (m.querySelector('#e_levelFil')) o.levelFil = m.querySelector('#e_levelFil').value;
       if (!o.lrn || !o.last || !o.first) return P.toast('LRN, last name and first name are required.');
       if (isNew && P.state.students.some(function (x) { return x.lrn === o.lrn; })) return P.toast('That LRN already exists.');
       var save = function () {
@@ -644,19 +731,19 @@
   /* ---------------- TESTS ---------------- */
   function tTests(root) {
     var res = T.dash.results || [], cnt = P.groupBy(res, function (r) { return r.assessmentId; });
-    var list = P.state.assessments;
+    var list = P.state.assessments.filter(function (A) { return !P.hasFil() || P.subjOf(A) === P.subjNow(); }); // v1.8: tests of the program being viewed
     var h = '<div class="row between" style="margin-bottom:12px"><div><p class="small muted" style="margin:0">Pre-test, post-test, releveling exams, monthly long quizzes and more. Learners see a test only when it is <b>Open</b> — and, if you set them, only between its opening and closing times.</p></div><div class="row"><button class="btn soft" data-sched>🗓 Schedule exam day</button><button class="btn soft" data-imp>⇪ Import test from a file</button><button class="btn" data-new>＋ New test</button></div></div>';
     h += list.length ? '<div class="grid g2">' + list.map(function (A) {
       var n = (cnt[A.id] || []).length, items = P.assessmentItems(A);
-      return '<div class="card"><div class="row between"><span class="chip gray">' + esc(TYPE_LBL[A.type] || A.type) + '</span><label class="check small"><input type="checkbox" data-open="' + esc(A.id) + '" ' + (A.open ? 'checked' : '') + '> Open to learners</label></div><h3 style="margin:8px 0 4px">' + esc(A.title) + '</h3>' +
+      return '<div class="card"><div class="row between"><span class="row" style="gap:6px">' + P.subjChip(A) + '<span class="chip gray">' + esc(TYPE_LBL[A.type] || A.type) + '</span></span><label class="check small"><input type="checkbox" data-open="' + esc(A.id) + '" ' + (A.open ? 'checked' : '') + '> Open to learners</label></div><h3 style="margin:8px 0 4px">' + esc(A.title) + '</h3>' +
         '<div class="small muted">' + items.length + ' items · ' + P.sum(items.map(function (i) { return Number(i.pts) || 1; })) + ' pts · For: ' + esc(P.audienceText(A)) + (A.type === 'releveling' ? ' · ' + esc(A.fromLevel) + ' → ' + esc(A.toLevel) + ' at ' + (A.passPct || 75) + '%' : '') + '</div>' + windowLine(A) +
         '<div class="row" style="margin-top:10px"><button class="btn sm" data-res="' + esc(A.id) + '">Results (' + n + ')</button><button class="btn soft sm" data-ed="' + esc(A.id) + '">Edit</button><button class="btn soft sm" data-dup="' + esc(A.id) + '">Duplicate</button><button class="btn ghost sm" data-del="' + esc(A.id) + '">Delete</button></div></div>';
     }).join('') + '</div>' : '<div class="empty"><div class="e">📝</div>No tests yet.</div>';
     root.innerHTML = h;
     var find = function (id) { return P.state.assessments.find(function (a) { return a.id === id; }); };
-    P.$('[data-imp]', root).onclick = function () { P.Import.dialog(function (A) { builder(A); }); };
+    P.$('[data-imp]', root).onclick = function () { P.Import.dialog(function (A) { A.subject = A.subject || P.subjNow(); builder(A); }); };
     P.$('[data-sched]', root).onclick = function () { scheduleDay(); };
-    P.$('[data-new]', root).onclick = function () { builder({ id: '', title: '', type: 'pre', levels: ['ALL'], open: false, passPct: S().passPct || 75, timeMin: 0, instructions: '', sections: [{ title: 'Part I', passage: '', items: [] }] }); };
+    P.$('[data-new]', root).onclick = function () { builder({ id: '', title: '', subject: P.subjNow(), type: 'pre', levels: ['ALL'], open: false, passPct: S().passPct || 75, timeMin: 0, instructions: '', sections: [{ title: 'Part I', passage: '', items: [] }] }); };
     P.$$('[data-ed]', root).forEach(function (b) { b.onclick = function () { builder(JSON.parse(JSON.stringify(find(b.dataset.ed)))); }; });
     P.$$('[data-dup]', root).forEach(function (b) { b.onclick = function () { var c = JSON.parse(JSON.stringify(find(b.dataset.dup))); c.id = ''; c.title += ' (copy)'; c.open = false; if (c.type === 'pre') c.type = 'post', c.title = c.title.replace(/Pre-Test/i, 'Post-Test'); builder(c); }; });
     P.$$('[data-del]', root).forEach(function (b) { b.onclick = function () { P.confirm('Delete this test? Results already submitted stay in the database.', 'Delete', true).then(function (ok) { if (ok) P.api('deleteAssessment', { id: b.dataset.del }).then(function () { return P.pull(); }).then(body).catch(function (e) { P.toast(e.message, 'bad'); }); }); }; });
@@ -749,7 +836,7 @@
 
   /* v1.6.5: opening/closing time per class section */
   function secsFor(A) {
-    var m = {}; P.state.students.forEach(function (st) { if (st.active !== false && st.section && P.forLearner(A, st)) m[st.section] = 1; });
+    var m = {}; P.studs().forEach(function (st) { if (st.active !== false && st.section && P.forLearner(A, st)) m[st.section] = 1; });
     var out = Object.keys(m); if (!out.length) out = P.sections();
     Object.keys(A.secWin || {}).forEach(function (k) { if (out.indexOf(k) < 0) out.push(k); });
     return out.sort();
@@ -785,11 +872,13 @@
   function builder(A) {
     var m = P.modal(A.id ? 'Edit test' : 'New test', '', { wide: true, sticky: true, foot: '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="bsave">Save test</button>' });
     var paint = function () {
-      var h = '<div class="grid g2"><div class="field"><label class="f">Title</label><input class="in" data-k="title" value="' + esc(A.title) + '"></div><div class="field"><label class="f">Type</label><select class="in" data-k="type">' + Object.keys(TYPE_LBL).map(function (k) { return '<option value="' + k + '" ' + (A.type === k ? 'selected' : '') + '>' + TYPE_LBL[k] + '</option>'; }).join('') + '</select></div></div>' +
+      var h = (P.hasFil() ? '<div class="field"><label class="f">Program / subject</label><div class="subj-seg sm">' + P.subjects().map(function (k) { return '<button type="button" data-bsubj="' + k + '" class="' + (P.subjOf(A) === k ? 'on' : '') + '">' + esc(P.subjName(k)) + '</button>'; }).join('') + '</div></div>' : '') +
+        '<div class="grid g2"><div class="field"><label class="f">Title</label><input class="in" data-k="title" value="' + esc(A.title) + '"></div><div class="field"><label class="f">Type</label><select class="in" data-k="type">' + Object.keys(TYPE_LBL).map(function (k) { return '<option value="' + k + '" ' + (A.type === k ? 'selected' : '') + '>' + TYPE_LBL[k] + '</option>'; }).join('') + '</select></div></div>' +
         '<div class="field"><label class="f">Grade level</label><div class="row">' + ['ALL'].concat(P.gradesOffered()).map(function (g) { return '<label class="check small"><input type="checkbox" data-gl="' + g + '" ' + ((A.grades || ['ALL']).indexOf(g) >= 0 ? 'checked' : '') + '> ' + (g === 'ALL' ? 'All grade levels' : esc(P.gradeName(g))) + '</label>'; }).join('') + '</div></div>' +
         '<div class="field"><label class="f">Reading level</label><div class="row">' + ['ALL'].concat(P.LEVELS).map(function (l) { return '<label class="check small"><input type="checkbox" data-lvl="' + l + '" ' + ((A.levels || []).indexOf(l) >= 0 ? 'checked' : '') + '> ' + (l === 'ALL' ? 'All levels' : esc(l)) + '</label>'; }).join('') + '</div><p class="tiny muted" style="margin:4px 0 0">Learners see this test only if both their grade and their reading level are ticked.</p></div>' +
         '<div class="grid g3"><div class="field"><label class="f">Passing %</label><input class="in" type="number" data-k="passPct" data-num value="' + esc(A.passPct || 75) + '"></div><div class="field"><label class="f">Time limit (minutes, 0 = none)</label><input class="in" type="number" data-k="timeMin" data-num value="' + esc(A.timeMin || 0) + '"></div>' +
         (A.type === 'releveling' ? '<div class="field"><label class="f">Promote from → to</label><div class="row" style="flex-wrap:nowrap"><select class="in" data-k="fromLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.fromLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select><select class="in" data-k="toLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.toLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div></div>' : '') + '</div>' +
+        '<label class="check small" style="margin:-4px 0 12px"><input type="checkbox" data-shuf ' + (A.shuffle !== false ? 'checked' : '') + '> <b>Mix the order</b> of questions and choices on each learner\'s phone (anti-cheating). Paper answer sheets keep the original order.</label>' +
         copyFromSelect(A) +
         '<div class="grid g2"><div class="field"><label class="f">Opens on (date & time, optional)</label><input class="in" type="datetime-local" data-win="opens" value="' + esc(isoToLocal(A.opensIso)) + '"></div><div class="field"><label class="f">Closes on (date & time, optional)</label><input class="in" type="datetime-local" data-win="closes" value="' + esc(isoToLocal(A.closesIso)) + '"></div></div>' +
         secWinBlock(A) +
@@ -820,6 +909,8 @@
       });
       P.$$('[data-ans]', m).forEach(function (r) { r.onchange = function () { setPath(A, r.dataset.ans + 'ans', r.value); }; });
       P.$$('[data-win]', m).forEach(function (el) { el.onchange = function () { var w = el.dataset.win; A[w + 'At'] = el.value; A[w + 'Iso'] = P.localToIso(el.value); }; });
+      P.$$('[data-bsubj]', m).forEach(function (b) { b.onclick = function () { A.subject = b.dataset.bsubj; paint(); }; });
+      var shf = P.$('[data-shuf]', m); if (shf) shf.onchange = function () { A.shuffle = shf.checked; };
       var cps = P.$('[data-copysched]', m);
       if (cps) cps.onchange = function () {
         var B = P.state.assessments.find(function (x) { return x.id === cps.value; }); if (!B) return;
@@ -884,7 +975,7 @@
   }
   /* v1.7: one place that turns a test's results into rows (used by the results window and the releveling report) */
   function resultRows(A, arows, section) {
-    var sm = {}; P.state.students.forEach(function (s) { sm[s.lrn] = s; });
+    var sm = {}; P.studs().forEach(function (s) { sm[s.lrn] = s; });
     var det = {}; (arows || []).forEach(function (x) { det[x.id] = P.Analysis.learner(x, A); });
     var rows = (T.dash.results || []).filter(function (r) { return r.assessmentId === A.id && sm[r.lrn] && (!section || sm[r.lrn].section === section); });
     var pass = Number(A.passPct) || 75;
@@ -916,7 +1007,7 @@
     var flagged = data.filter(function (o) { return /left-app|exit-tries|auto-submitted|reopened/.test(o.r.flags || ''); });
     var h = '<div class="row" style="margin-bottom:10px"><span class="chip gray">' + esc(TYPE_LBL[A.type]) + '</span><span class="small">' + data.length + ' submitted · ' + notYet.length + ' not yet · passing ' + pass + '%</span><span class="grow"></span>' +
       (A.type === 'releveling' ? '<button class="btn ok sm" id="promote">⬆ Apply results: promote passers, restart others from Day 1</button>' : '') +
-      (A.type === 'pre' ? '<button class="btn ok sm" id="place">🎯 Apply level placement</button>' : '') + '<button class="btn soft sm" id="prt">🖨 Print</button></div>' +
+      (A.type === 'pre' ? '<button class="btn ok sm" id="place">🎯 Apply level placement</button>' : '') + '<button class="btn soft sm" id="prt">🖨 Print</button>' + (P.state.viewSy ? '' : '<button class="btn soft sm" id="ppr">📄 Paper sheets</button><button class="btn soft sm" data-pscan>📷 Scan</button>') + '</div>' +
       (RS ? '<div class="rl-stats">' + [['Eligible', RS.eligible, ''], ['Took the exam', RS.took, RS.tookPct + '%'], ['Passed', RS.passed, RS.passPct + '% of those checked'], ['Move up to ' + esc(A.toLevel || 'next level'), RS.moved + RS.toMove, RS.movedPct + '% of eligible' + (RS.toMove ? ' · ' + RS.toMove + ' not applied yet' : '')], ['Did not pass', RS.below, RS.restarted ? RS.restarted + ' restarted Day 1' : ''], ['Not taken', RS.notYet, RS.notYetPct + '%']].map(function (x) { return '<div><b>' + x[1] + '</b><span>' + x[0] + '</span><i>' + x[2] + '</i></div>'; }).join('') + '</div>' : '') +
       '<div class="row" style="margin-bottom:10px">' + (RS ? '<button class="btn sm" id="rlr">🎓 Releveling report</button>' : '') + (data.length && !P.state.viewSy ? '<button class="btn sm soft" id="rtb">↺ Allow a retest…' + (flagged.length ? ' <span class="chip warn" style="margin-left:4px">' + flagged.length + ' left the app</span>' : '') + '</button>' : '') + (notYet.length && !P.state.viewSy ? '<button class="btn sm soft" id="rmd">✉ Remind those who have not taken it (' + notYet.length + ')</button>' : '') + '</div>' +
       '<div class="row" style="margin-bottom:10px"><button class="btn sm" id="ia" ' + (arows ? '' : 'disabled title="Needs internet"') + '>📊 Item analysis</button><button class="btn sm" id="skp" ' + (arows ? '' : 'disabled') + '>🧠 Reading skills profile</button><button class="btn sm" id="ivp" ' + (arows ? '' : 'disabled') + '>🩹 Intervention plan</button><span class="tiny muted">Percentage Score = correct ÷ ' + P.sum(P.scoreItems(A).map(function (i) { return Number(i.pts) || 1; })) + ' × 100 · Interpretation: ' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL standard') + '</span></div>';
@@ -942,7 +1033,7 @@
         if (!ok) return;
         var ch = up.map(function (o) { return { lrn: o.s.lrn, level: A.toLevel, reason: 'Passed ' + A.title + ' (' + o.rp.pct + '%)' }; })
           .concat(again.map(function (o) { return { lrn: o.s.lrn, restart: true, reason: 'Did not pass ' + A.title + ' (' + o.rp.pct + '%) — retained' }; }));
-        P.api('setLevels', { changes: ch }).then(function (r) { return P.pull().then(function () { return r; }); }).then(function () { P.toast(up.length + ' promoted 🎉 · ' + again.length + ' restarting from Day 1', 'ok'); m.close(); body(); }).catch(function (e) { P.toast(e.message, 'bad'); });
+        P.api('setLevels', { subject: P.subjNow(), changes: ch }).then(function (r) { return P.pull().then(function () { return r; }); }).then(function () { P.toast(up.length + ' promoted 🎉 · ' + again.length + ' restarting from Day 1', 'ok'); m.close(); body(); }).catch(function (e) { P.toast(e.message, 'bad'); });
       });
     };
     var pl = P.$('#place', m);
@@ -950,10 +1041,11 @@
       var bands = P.interpCfg().bands.slice().sort(function (a, b) { return a.min - b.min; });
       var ch = data.filter(function (o) { return !o.rp.scorePending; }).map(function (o) { return { s: o.s, lv: o.ip.level || 'Beginner', pct: o.rp.pct, nm: o.ip.name }; }).filter(function (x) { return x.lv !== x.s.level; });
       P.confirm('Placement by the ' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL') + ' interpretation: ' + bands.map(function (b, i) { return esc(b.name) + ' (' + b.min + '–' + (bands[i + 1] ? bands[i + 1].min - 1 : 100) + '%) → ' + esc(b.level); }).join('; ') + '.<br><b>' + ch.length + '</b> learner(s) will change level. Continue?', 'Apply').then(function (ok) {
-        if (!ok || !ch.length) return; P.api('setLevels', { changes: ch.map(function (x) { return { lrn: x.s.lrn, level: x.lv, reason: 'Placement from ' + A.title + ' (' + x.pct + '% · ' + x.nm + ')' }; }) }).then(function () { return P.pull(); }).then(function () { P.toast('Placement applied ✓', 'ok'); m.close(); body(); }).catch(function (e) { P.toast(e.message, 'bad'); });
+        if (!ok || !ch.length) return; P.api('setLevels', { subject: P.subjNow(), changes: ch.map(function (x) { return { lrn: x.s.lrn, level: x.lv, reason: 'Placement from ' + A.title + ' (' + x.pct + '% · ' + x.nm + ')' }; }) }).then(function () { return P.pull(); }).then(function () { P.toast('Placement applied ✓', 'ok'); m.close(); body(); }).catch(function (e) { P.toast(e.message, 'bad'); });
       });
     };
     P.$('#prt', m).onclick = function () { P.Reports.open('testResults', { A: A, data: data }); };
+    var ppr = P.$('#ppr', m); if (ppr) ppr.onclick = function () { P.Paper.printDialog({ A: A }); };
     var reopen = function () { m.close(); P.pull().catch(function () { }).then(function () { return P.loadDash(true); }).then(function () { resultsView(A); }); };
     P.$$('[data-rt]', m).forEach(function (b) { b.onclick = function () { retestDialog(A, data, [b.dataset.rt], reopen); }; });
     var rtb = P.$('#rtb', m); if (rtb) rtb.onclick = function () { retestDialog(A, data, flagged.map(function (o) { return o.s.lrn; }), reopen); };
@@ -1031,7 +1123,7 @@
     var all = T.msgs || [], me = 'u:' + user().username;
     var top = all.filter(function (x) { return String(x.from).indexOf('u:') === 0 && !x.replyTo; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
     var reps = P.groupBy(all.filter(function (x) { return x.replyTo; }), function (x) { return x.replyTo; });
-    var sm = {}; P.state.students.forEach(function (s) { sm[s.lrn] = s; });
+    var sm = {}; P.studs().forEach(function (s) { sm[s.lrn] = s; });
     if (!top.length) { list.innerHTML = '<div class="empty"><div class="e">✉️</div>No messages yet. Tap <b>New message</b> to send one.</div>'; return; }
     list.innerHTML = top.map(function (x) {
       var who = reach(x.to), seen = {}; (x.seenBy || []).forEach(function (l) { seen[l] = 1; });
@@ -1116,20 +1208,24 @@
 
   /* ---------------- MATERIALS ---------------- */
   function tMaterials(root) {
-    var lv = T.f.matLevel || 'Beginner';
-    var list = P.lessonsFor(lv), extras = P.state.lessons.filter(function (l) { return l.kind === 'extra' && (l.level === lv || l.level === 'ALL'); });
+    var lv = T.f.matLevel || 'Beginner', mg = T.f.matGrade || '', sj = P.subjNow();
+    var list = P.lessonsFor(lv, sj, mg), extras = P.state.lessons.filter(function (l) { return l.kind === 'extra' && (l.level === lv || l.level === 'ALL') && P.subjOf(l) === sj && P.gradesOk(l, mg); });
+    var grChip = function (L) { var g = (L.grades || ['ALL']).filter(function (x) { return x !== 'ALL'; }); return g.length ? ' <span class="chip">' + g.map(function (x) { return 'G' + x; }).join(', ') + '</span>' : ''; };
+    var gOff = P.gradesOffered(), grSeg = gOff.length > 1 ? '<div class="seg sm" style="margin-bottom:10px">' + [''].concat(gOff).map(function (g) { return '<button data-mg="' + g + '" class="' + (g === mg ? 'on' : '') + '">' + (g ? esc(P.gradeName(g)) : 'All grades') + '</button>'; }).join('') + '</div>' : '';
     var h = '<div class="row between" style="margin-bottom:12px"><div><p class="small muted" style="margin:0">Six-part PEARL format: news title, vocabulary, definitions & examples, passage, comprehension questions, discussion questions.</p></div><div class="row"><button class="btn sm" data-new>＋ New daily lesson</button><button class="btn soft sm" data-extra>＋ Extra reading</button><button class="btn ghost sm" data-more>⋯ Import / export</button></div></div>' +
-      '<div class="seg" style="margin-bottom:10px">' + P.LEVELS.map(function (l) { return '<button data-ml="' + l + '" class="' + (l === lv ? 'on' : '') + '">' + esc(l) + ' (' + P.lessonsFor(l).length + ')</button>'; }).join('') + '</div>' +
+      (P.hasFil() ? '<div class="note small" style="margin-bottom:10px;background:' + (sj === 'fil' ? '#FFF6E5' : '#EEF4FF') + '">Showing <b>' + esc(P.subjName(sj)) + '</b> materials. Switch the program in the side menu to see the ' + esc(P.subjName(sj === 'fil' ? 'en' : 'fil')) + ' materials.</div>' : '') +
+      '<div class="seg" style="margin-bottom:10px">' + P.LEVELS.map(function (l) { return '<button data-ml="' + l + '" class="' + (l === lv ? 'on' : '') + '">' + esc(l) + ' (' + P.lessonsFor(l, sj, mg).length + ')</button>'; }).join('') + '</div>' + grSeg +
       '<div class="note info small" style="margin-bottom:10px">Released to learners: <b>Days 1–' + P.releasedDay() + '</b>' + (P.isAuto() ? ' (automatic schedule' + (P.dayOpensAt(P.releasedDay() + 1) ? '; Day ' + (P.releasedDay() + 1) + ' opens ' + esc(P.fmtWhen(P.dayOpensAt(P.releasedDay() + 1))) : '') + ')' : '') + ' · Unlock mode: <b>' + (S().unlockMode === 'open' ? 'all released days open' : 'one day after another') + '</b>' + (Number(S().maxPerDay) ? ' · max <b>' + esc(S().maxPerDay) + '</b> per day' : '') + (isAdmin() ? ' · <a href="#" data-gos>change in Settings</a>' : '') + '</div>';
     h += list.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Day</th><th>Week</th><th>News title</th><th class="c">Words</th><th class="c">Quiz</th><th class="c">Discussion</th><th></th></tr></thead><tbody>' + list.map(function (L) {
-      return '<tr class="lv-' + esc(lv) + '"><td><b>' + esc(L.day) + '</b></td><td>' + esc(L.week) + '</td><td>' + esc(L.title) + (Number(L.day) > P.releasedDay() ? ' <span class="chip gray">not yet released</span>' : '') + '</td><td class="c">' + (L.vocab || []).length + '</td><td class="c">' + (L.questions || []).length + '</td><td class="c">' + (L.discussion || []).length + '</td><td style="white-space:nowrap"><button class="btn xs soft" data-view="' + esc(L.id) + '">Preview</button> <button class="btn xs" data-edit="' + esc(L.id) + '">Edit</button></td></tr>';
-    }).join('') + '</tbody></table></div>' : '<div class="empty"><div class="e">📚</div>No lessons for this level yet.' + (isAdmin() ? '<br><button class="btn sm" style="margin-top:10px" data-seed>Load the 120 PEARL lessons</button>' : '') + '</div>';
-    if (extras.length) h += '<h3 style="margin-top:16px">Extra readings</h3><div class="tbl-wrap"><table class="tbl">' + extras.map(function (L) { return '<tr><td>' + esc(L.title) + '</td><td>' + esc(L.level === 'ALL' ? 'All levels' : L.level) + '</td><td><button class="btn xs" data-edit="' + esc(L.id) + '">Edit</button></td></tr>'; }).join('') + '</table></div>';
+      return '<tr class="lv-' + esc(lv) + '"><td><b>' + esc(L.day) + '</b></td><td>' + esc(L.week) + '</td><td>' + esc(L.title) + grChip(L) + (Number(L.day) > P.releasedDay() ? ' <span class="chip gray">not yet released</span>' : '') + '</td><td class="c">' + (L.vocab || []).length + '</td><td class="c">' + (L.questions || []).length + '</td><td class="c">' + (L.discussion || []).length + '</td><td style="white-space:nowrap"><button class="btn xs soft" data-view="' + esc(L.id) + '">Preview</button> <button class="btn xs" data-edit="' + esc(L.id) + '">Edit</button></td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty"><div class="e">📚</div>No ' + (P.hasFil() ? esc(P.subjName(sj)) + ' ' : '') + 'lessons for this level' + (mg ? ' and grade' : '') + ' yet.' + (sj === 'fil' ? '<br><span class="small">Add them with <b>＋ New daily lesson</b>, or <b>Import / export</b> a lesson file.</span>' : (isAdmin() ? '<br><button class="btn sm" style="margin-top:10px" data-seed>Load the 120 PEARL lessons</button>' : '')) + '</div>';
+    if (extras.length) h += '<h3 style="margin-top:16px">More reading materials</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Title</th><th>Category</th><th>For</th><th></th></tr></thead>' + P.sortBy(extras, function (L) { return (L.category || 'zz') + L.title; }).map(function (L) { return '<tr><td>' + esc(L.title) + grChip(L) + '</td><td>' + (L.category ? '<span class="chip">' + esc(L.category) + '</span>' : '<span class="muted small">—</span>') + '</td><td>' + esc(L.level === 'ALL' ? 'All levels' : L.level) + '</td><td><button class="btn xs" data-edit="' + esc(L.id) + '">Edit</button></td></tr>'; }).join('') + '</table></div>';
     root.innerHTML = h;
     P.$$('[data-ml]', root).forEach(function (b) { b.onclick = function () { T.f.matLevel = b.dataset.ml; body(); }; });
+    P.$$('[data-mg]', root).forEach(function (b) { b.onclick = function () { T.f.matGrade = b.dataset.mg; body(); }; });
     var gs = P.$('[data-gos]', root); if (gs) gs.onclick = function (e) { e.preventDefault(); T.tab = 'settings'; shell(); body(); };
-    P.$('[data-new]', root).onclick = function () { var d = list.length ? Math.max.apply(null, list.map(function (l) { return Number(l.day) || 0; })) + 1 : 1; lessonEditor({ id: lv.charAt(0) + '-' + ('0' + d).slice(-2), level: lv, day: d, week: Math.ceil(d / 5), kind: 'daily', title: '', author: '', link: '', vocab: [{ word: '', pos: 'Noun', ipa: '', def: '', ex: '' }], passage: [''], questions: [], discussion: [''] }, true); };
-    P.$('[data-extra]', root).onclick = function () { lessonEditor({ id: 'X-' + P.uid(), level: lv, kind: 'extra', title: '', author: '', link: '', vocab: [], passage: [''], questions: [], discussion: [] }, true); };
+    P.$('[data-new]', root).onclick = function () { var d = list.length ? Math.max.apply(null, list.map(function (l) { return Number(l.day) || 0; })) + 1 : 1; lessonEditor({ id: lessonId(sj, lv, mg ? [mg] : ['ALL'], d), subject: sj, grades: mg ? [mg] : ['ALL'], level: lv, day: d, week: Math.ceil(d / 5), kind: 'daily', title: '', author: '', link: '', vocab: [{ word: '', pos: 'Noun', ipa: '', def: '', ex: '' }], passage: [''], questions: [], discussion: [''] }, true); };
+    P.$('[data-extra]', root).onclick = function () { lessonEditor({ id: (sj === 'fil' ? 'FX-' : 'X-') + P.uid(), subject: sj, grades: mg ? [mg] : ['ALL'], category: '', level: lv, kind: 'extra', title: '', author: '', link: '', vocab: [], passage: [''], questions: [], discussion: [] }, true); };
     P.$$('[data-edit]', root).forEach(function (b) { b.onclick = function () { lessonEditor(JSON.parse(JSON.stringify(P.lessonById(b.dataset.edit)))); }; });
     P.$$('[data-view]', root).forEach(function (b) { b.onclick = function () { previewLesson(P.lessonById(b.dataset.view)); }; });
     var sd = P.$('[data-seed]', root); if (sd) sd.onclick = seedDefaults;
@@ -1138,12 +1234,15 @@
       m.querySelector('#exp').onclick = function () { download('pearl-lessons.json', JSON.stringify(P.state.lessons, null, 1)); };
       m.querySelector('#impf').onchange = function (e) {
         var f = e.target.files[0]; if (!f) return; var rd = new FileReader();
-        rd.onload = function () { try { var arr = JSON.parse(rd.result); if (!Array.isArray(arr)) throw new Error('Not a lesson list'); P.api('saveLessons', { lessons: arr }, 180000).then(function () { return P.pull(); }).then(function () { m.close(); P.toast(arr.length + ' lesson(s) imported ✓', 'ok'); body(); }).catch(function (er) { P.toast(er.message, 'bad'); }); } catch (er) { P.toast('Invalid file: ' + er.message, 'bad'); } };
+        rd.onload = function () { try { var arr = JSON.parse(rd.result); if (!Array.isArray(arr)) throw new Error('Not a lesson list'); arr.forEach(function (L) { if (!L.subject && sj === 'fil') { L.subject = 'fil'; if (L.id && L.id.charAt(0) !== 'F') L.id = 'F' + L.id; } }); P.api('saveLessons', { lessons: arr }, 180000).then(function () { return P.pull(); }).then(function () { m.close(); P.toast(arr.length + ' lesson(s) imported ✓', 'ok'); body(); }).catch(function (er) { P.toast(er.message, 'bad'); }); } catch (er) { P.toast('Invalid file: ' + er.message, 'bad'); } };
         rd.readAsText(f);
       };
       var s2 = m.querySelector('#seed2'); if (s2) s2.onclick = function () { m.close(); seedDefaults(); };
     };
   }
+  /* v1.8: a lesson's id tells its subject, level, grade and day — e.g. B-01 (English), FB-01 (Filipino), B11-01 (Grade 11 only) */
+  function lessonId(sj, lv, grades, day) { var g = (grades || ['ALL']).filter(function (x) { return x !== 'ALL'; }); return (sj === 'fil' ? 'F' : '') + lv.charAt(0) + (g.length === 1 ? g[0] : '') + '-' + ('0' + day).slice(-2); }
+  var CATS = ['News article', 'Short story', 'Poem', 'Essay', 'Informational text', 'Balita', 'Maikling kuwento', 'Tula', 'Sanaysay', 'Alamat', 'Pabula'];
   function seedDefaults() {
     P.confirm('Load the 120 default PEARL lessons (Weeks 1–8, all levels)? Lessons with the same Day and level will be replaced; your other lessons are kept.', 'Load').then(function (ok) {
       if (!ok) return; P.toast('Uploading lessons… please wait');
@@ -1158,7 +1257,11 @@
   function lessonEditor(L, isNew) {
     var m = P.modal((isNew ? 'New ' : 'Edit ') + (L.kind === 'extra' ? 'extra reading' : 'daily lesson'), '', { wide: true, sticky: true, foot: (!isNew && isAdmin() ? '<button class="btn ghost" id="ldel" style="color:var(--bad);border-color:var(--bad);margin-right:auto">Delete</button>' : '') + '<button class="btn ghost" data-x>Cancel</button><button class="btn" id="lsave">Save lesson</button>' });
     var paint = function () {
-      var h = '<div class="grid g4">' + (L.kind === 'extra' ? '<div class="field"><label class="f">For</label><select class="in" data-k="level"><option value="ALL">All levels</option>' + P.LEVELS.map(function (l) { return '<option ' + (L.level === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>' : '<div class="field"><label class="f">Level</label><input class="in" value="' + esc(L.level) + '" disabled></div><div class="field"><label class="f">Day #</label><input class="in" type="number" data-num data-k="day" value="' + esc(L.day) + '"></div><div class="field"><label class="f">Week #</label><input class="in" type="number" data-num data-k="week" value="' + esc(L.week) + '"></div>') + '</div>' +
+      var cats = CATS.concat(P.state.lessons.map(function (x) { return x.category; }).filter(Boolean)).filter(function (c, i, a) { return a.indexOf(c) === i; });
+      var h = '<div class="grid g3 lmeta">' + (P.hasFil() ? '<div class="field"><label class="f">Program / subject</label><div class="subj-seg sm">' + P.subjects().map(function (k) { return '<button type="button" data-lsubj="' + k + '" class="' + (P.subjOf(L) === k ? 'on' : '') + '">' + esc(P.subjName(k)) + '</button>'; }).join('') + '</div></div>' : '') +
+        '<div class="field"><label class="f">For grade level</label><div class="row">' + ['ALL'].concat(P.gradesOffered()).map(function (g) { return '<label class="check small"><input type="checkbox" data-lgr="' + g + '" ' + ((L.grades || ['ALL']).indexOf(g) >= 0 ? 'checked' : '') + '> ' + (g === 'ALL' ? 'All' : esc(P.gradeName(g))) + '</label>'; }).join('') + '</div></div>' +
+        (L.kind === 'extra' ? '<div class="field"><label class="f">Category</label><input class="in" data-k="category" list="catlist" value="' + esc(L.category || '') + '" placeholder="e.g. Short story, Tula"><datalist id="catlist">' + cats.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>' : '') + '</div>' +
+        '<div class="grid g4">' + (L.kind === 'extra' ? '<div class="field"><label class="f">For</label><select class="in" data-k="level"><option value="ALL">All levels</option>' + P.LEVELS.map(function (l) { return '<option ' + (L.level === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>' : '<div class="field"><label class="f">Level</label><input class="in" value="' + esc(L.level) + '" disabled></div><div class="field"><label class="f">Day #</label><input class="in" type="number" data-num data-k="day" value="' + esc(L.day) + '"></div><div class="field"><label class="f">Week #</label><input class="in" type="number" data-num data-k="week" value="' + esc(L.week) + '"></div>') + '</div>' +
         '<div class="field"><label class="f">1. Daily News Title</label><input class="in" data-k="title" value="' + esc(L.title) + '"></div><div class="grid g2"><div class="field"><label class="f">Author</label><input class="in" data-k="author" value="' + esc(L.author) + '"></div><div class="field"><label class="f">Source link</label><input class="in" data-k="link" value="' + esc(L.link) + '"></div></div>' +
         '<h3>2–3. Vocabulary words, definitions & examples</h3>' + (L.vocab || []).map(function (v, i) { var p = 'vocab.' + i + '.'; return '<div class="item-edit"><div class="grid g4"><input class="in" data-k="' + p + 'word" value="' + esc(v.word) + '" placeholder="Word"><input class="in" data-k="' + p + 'pos" value="' + esc(v.pos) + '" placeholder="Part of speech"><input class="in" data-k="' + p + 'ipa" value="' + esc(v.ipa) + '" placeholder="/pronunciation/"><button class="btn ghost xs" data-dv="' + i + '">Remove</button></div><input class="in" style="margin-top:6px" data-k="' + p + 'def" value="' + esc(v.def) + '" placeholder="Definition"><input class="in" style="margin-top:6px" data-k="' + p + 'ex" value="' + esc(v.ex) + '" placeholder="Example sentence"></div>'; }).join('') + '<button class="btn soft sm" data-av>＋ Add word</button>' +
         '<h3 style="margin-top:14px">4. Reading passage</h3><p class="tiny muted">Leave a blank line between paragraphs.</p><textarea class="in" id="pass" style="min-height:200px">' + esc((L.passage || []).join('\n\n')) + '</textarea>' +
@@ -1169,6 +1272,8 @@
       P.$$('[data-qa]', m).forEach(function (r) { r.onchange = function () { L.questions[r.dataset.qa].ans = r.value; }; });
       var keep = function () { L.passage = m.querySelector('#pass').value.split(/\n\s*\n/).map(function (s) { return s.trim(); }).filter(Boolean); L.discussion = m.querySelector('#disc').value.split(/\n/).map(function (s) { return s.trim(); }).filter(Boolean); };
       m._keep = keep;
+      P.$$('[data-lsubj]', m).forEach(function (b) { b.onclick = function () { keep(); L.subject = b.dataset.lsubj; paint(); }; });
+      P.$$('[data-lgr]', m).forEach(function (el) { el.onchange = function () { keep(); var g = el.dataset.lgr, cur = (L.grades || ['ALL']).filter(function (x) { return x !== g; }); if (el.checked) cur = g === 'ALL' ? ['ALL'] : cur.filter(function (x) { return x !== 'ALL'; }).concat([g]); L.grades = cur.length ? cur : ['ALL']; paint(); }; });
       P.$('[data-av]', m).onclick = function () { keep(); L.vocab.push({ word: '', pos: '', ipa: '', def: '', ex: '' }); paint(); };
       P.$$('[data-dv]', m).forEach(function (b) { b.onclick = function () { keep(); L.vocab.splice(b.dataset.dv, 1); paint(); }; });
       P.$('[data-aq]', m).onclick = function () { keep(); L.questions.push({ q: '', opts: ['', '', '', ''], ans: 'A' }); paint(); };
@@ -1179,7 +1284,11 @@
       m._keep();
       if (!L.title.trim()) return P.toast('Please enter the news title.');
       L.vocab = L.vocab.filter(function (v) { return v.word.trim(); }); L.questions = L.questions.filter(function (q) { return q.q.trim(); });
-      if (L.kind !== 'extra') { if (isNew && P.lessonsFor(L.level).some(function (x) { return Number(x.day) === Number(L.day); })) return P.toast('Day ' + L.day + ' already exists for ' + L.level + '. Edit that lesson instead.'); if (isNew) L.id = L.level.charAt(0) + '-' + ('0' + L.day).slice(-2); }
+      if (L.kind !== 'extra') {
+        var clash = P.state.lessons.find(function (x) { return x.id !== L.id && (x.kind || 'daily') === 'daily' && P.subjOf(x) === P.subjOf(L) && x.level === L.level && Number(x.day) === Number(L.day) && ((x.grades || ['ALL']).indexOf('ALL') >= 0 || (L.grades || ['ALL']).indexOf('ALL') >= 0 || (x.grades || []).some(function (g) { return (L.grades || []).indexOf(g) >= 0; })); });
+        if (isNew && clash) return P.toast('Day ' + L.day + ' already exists for ' + L.level + (P.hasFil() ? ' (' + P.subjName(P.subjOf(L)) + ')' : '') + '. Edit that lesson instead.');
+        if (isNew) L.id = lessonId(P.subjOf(L), L.level, L.grades, L.day);
+      }
       P.busy(e.target, true);
       P.api('saveLessons', { lessons: [L] }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('Lesson saved ✓', 'ok'); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
@@ -1262,6 +1371,8 @@
     var h = '';
     if (!isAdmin()) h += '<div class="note" style="margin-bottom:12px">Only the Program Coordinator (admin) can change school settings.</div>';
     h += '<div class="grid g2"><div class="card"><h3>🏫 School</h3>' + f('schoolName', 'School name') + '<div class="grid g2">' + f('schoolId', 'School ID') + f('schoolYear', 'School Year') + '</div>' + f('schoolAddress', 'Address') + '<div class="grid g2">' + f('region', 'Region') + f('division', 'Schools Division') + '</div>' +
+      '<div class="field"><label class="f">Reading programs (tracks)</label><div class="row" style="gap:14px;flex-wrap:wrap"><label class="check small"><input type="checkbox" checked disabled> English</label><label class="check small"><input type="checkbox" data-subjon="fil" ' + (P.hasFil() ? 'checked' : '') + ' ' + (isAdmin() ? '' : 'disabled') + '> Filipino (second track: its own levels, lessons, tests and reports)</label></div>' +
+      '<div class="grid g2" style="margin-top:6px"><div class="field"><label class="f">Name shown for English</label><input class="in" data-sn="en" value="' + esc(P.subjName('en')) + '" ' + (isAdmin() ? '' : 'disabled') + '></div><div class="field"><label class="f">Name shown for Filipino</label><input class="in" data-sn="fil" value="' + esc(P.subjName('fil')) + '" ' + (isAdmin() ? '' : 'disabled') + '></div></div></div>' +
       '<div class="field"><label class="f">Grade levels offered in this school</label><div class="row" style="gap:6px">' + P.GRADE_ALL.map(function (g) { return '<label class="check small"><input type="checkbox" data-gr="' + g + '" ' + (P.gradesOffered().indexOf(g) >= 0 ? 'checked' : '') + ' ' + (isAdmin() ? '' : 'disabled') + '> ' + (g === 'K' ? 'K' : g) + '</label>'; }).join('') + '</div><p class="tiny muted" style="margin:4px 0 0">Used for tests (who takes them) and the learner list. Example: a senior high school ticks 11 and 12.</p></div>' +
       '<div class="grid g3">' + logoField('depedSeal', 'DepEd seal (left)') + logoField('schoolLogo', 'School logo (right)') + logoField('programLogo', 'Program logo') + '</div></div>' +
       '<div class="card"><h3>🐚 Program</h3>' + f('appName', 'App name') + f('programFull', 'Program full name') + f('tagline', 'Tagline') + '<div class="grid g2">' + f('watchName', 'Early-submission award name') + f('watchFull', 'What it stands for') + '</div>' +
@@ -1296,6 +1407,8 @@
       var o = {};
       P.$$('[data-s]', root).forEach(function (el) { o[el.dataset.s] = el.hasAttribute('data-num') ? Number(el.value) : el.value; });
       o.grades = P.$$('[data-gr]', root).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.gr; });
+      var fo = P.$('[data-subjon]', root); if (fo) o.subjects = fo.checked ? ['en', 'fil'] : ['en'];
+      o.subjectNames = {}; P.$$('[data-sn]', root).forEach(function (el) { o.subjectNames[el.dataset.sn] = el.value.trim() || P.SUBJECTS[el.dataset.sn]; });
       if (!o.grades.length) { P.toast('Tick at least one grade level offered.', 'bad'); return; }
       o.levelAlias = {}; P.$$('[data-alias]', root).forEach(function (el) { o.levelAlias[el.dataset.alias] = el.value.trim(); });
       o.minWords = {}; P.$$('[data-mw]', root).forEach(function (el) { o.minWords[el.dataset.mw] = Number(el.value) || 1; });
@@ -1423,6 +1536,11 @@
   /* split checking between co-assigned teachers */
   function letterRanges(n) { var L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', out = [], per = Math.ceil(26 / n); for (var i = 0; i < n; i++) { var a = L.charAt(i * per), b = L.charAt(Math.min(25, (i + 1) * per - 1)); if (a) out.push(a + '-' + b); } return out; }
   var splitDraft = null;
+  function divideEqually(learners, tl) { // v1.8: e.g. 30 learners, 2 teachers → first 15 (by name) to the first teacher, next 15 to the second
+    var list = P.sortBy(learners, function (s) { return P.name(s); }), out = {}, n = tl.length || 1;
+    list.forEach(function (s, i) { out[s.lrn] = tl[Math.floor(i * n / list.length)]; });
+    return out;
+  }
   function splitCard() {
     var cur = splitDraft || JSON.parse(JSON.stringify(S().checkSplit || {}));
     splitDraft = cur;
@@ -1432,9 +1550,16 @@
     shared.forEach(function (sec) {
       var k = sec.toLowerCase(), tl = P.sectionTeachers(sec), c = cur[k] = cur[k] || { mode: 'shared', map: {}, order: tl.slice() };
       c.map = c.map || {};
-      var learners = P.state.students.filter(function (s) { return s.section === sec && s.active !== false; });
+      var learners = P.studs().filter(function (s) { return s.section === sec && s.active !== false; });
       h += '<div class="item-edit" data-sk="' + esc(k) + '"><div class="row between"><b>' + esc(sec) + '</b><span class="small muted">' + tl.map(P.userName).map(esc).join(' · ') + '</span></div>' +
-        '<div class="seg" style="margin:8px 0">' + ['shared', 'level', 'name', 'day'].map(function (m) { return '<button data-mode="' + m + '" class="' + (c.mode === m ? 'on' : '') + '">' + { shared: 'Shared', level: 'By level', name: 'By learner name', day: 'By day' }[m] + '</button>'; }).join('') + '</div>';
+        '<div class="seg" style="margin:8px 0">' + ['shared', 'equal', 'level', 'name', 'day'].map(function (m) { return '<button data-mode="' + m + '" class="' + (c.mode === m ? 'on' : '') + '">' + { shared: 'Shared', equal: 'Equally', level: 'By level', name: 'By learner name', day: 'By day' }[m] + '</button>'; }).join('') + '</div>';
+      if (c.mode === 'equal') {
+        if (!c.lrns || !Object.keys(c.lrns).length) c.lrns = divideEqually(learners, tl);
+        var blocks = {}; tl.forEach(function (u) { blocks[u] = []; });
+        P.sortBy(learners, function (s) { return P.name(s); }).forEach(function (s) { var u = P.pickCheckers(c, tl, s, s.level, 0)[0]; if (blocks[u]) blocks[u].push(s); });
+        h += '<div class="small">' + tl.map(function (u) { var b = blocks[u]; return '<div class="row" style="padding:4px 0;flex-wrap:nowrap"><b style="min-width:170px">' + esc(P.userName(u)) + '</b><span class="chip">' + b.length + ' learners</span><span class="muted" style="margin-left:6px">' + (b.length ? esc(P.name(b[0])) + ' – ' + esc(P.name(b[b.length - 1])) : '') + '</span></div>'; }).join('') + '</div>' +
+          '<div class="row" style="margin-top:6px"><span class="tiny muted grow">Learners are sorted by name and divided into equal blocks. A learner added later goes to one of the teachers automatically.</span><button class="btn xs ghost" data-redivide>↻ Re-divide equally now</button></div>';
+      }
       if (c.mode === 'level') h += '<div class="grid g2">' + tl.map(function (u) { return '<div><b class="small">' + esc(P.userName(u)) + '</b><div class="row">' + P.LEVELS.map(function (l) { return '<label class="check small"><input type="checkbox" data-lv="' + esc(u) + '|' + l + '" ' + ((c.map[u] || []).indexOf(l) >= 0 ? 'checked' : '') + '> ' + l + '</label>'; }).join('') + '</div></div>'; }).join('') + '</div>';
       if (c.mode === 'name') h += '<div class="grid g2">' + tl.map(function (u) { return '<div><label class="f">' + esc(P.userName(u)) + ' — last names from</label><input class="in" data-rg="' + esc(u) + '" value="' + esc(c.map[u] || '') + '" placeholder="e.g. A-M"></div>'; }).join('') + '</div><button class="btn xs ghost" data-auto style="margin-top:6px">Fill evenly (A–Z)</button>';
       if (c.mode === 'day') { var order = (c.order || []).filter(function (u) { return tl.indexOf(u) >= 0; }); tl.forEach(function (u) { if (order.indexOf(u) < 0) order.push(u); }); c.order = order;
@@ -1460,6 +1585,7 @@
       P.$$('[data-rg]', box).forEach(function (x) { x.onchange = function () { c.map[x.dataset.rg] = x.value.toUpperCase().replace(/\s/g, ''); rerender(); }; });
       var au = P.$('[data-auto]', box); if (au) au.onclick = function () { var tl = P.sectionTeachers(k), rg = letterRanges(tl.length); tl.forEach(function (u, i) { c.map[u] = rg[i]; }); rerender(); };
       var ro = P.$('[data-rot]', box); if (ro) ro.onclick = function () { c.order.push(c.order.shift()); rerender(); };
+      var rd = P.$('[data-redivide]', box); if (rd) rd.onclick = function () { c.lrns = divideEqually(P.studs().filter(function (s) { return String(s.section).toLowerCase() === k && s.active !== false; }), P.sectionTeachers(k)); rerender(); };
     });
     var sv = P.$('#splitsave', root);
     if (sv) sv.onclick = function (e) {

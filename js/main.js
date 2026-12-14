@@ -363,6 +363,7 @@
     P.loadCache().then(function () { return P.restoreDevice(); }).then(function () {
       if (P.isDemo()) return P.Demo.init();
     }).then(function () {
+      if (q.get('survey')) return P.go('publicSurvey', { id: q.get('survey') }, true); // v1.8: parents open the survey from a link
       P.go('home', {}, true);
       if (P.apiUrl()) P.syncSoon(800 + Math.random() * 3000);
       setInterval(function () { if (P.state.pending || Date.now() - new Date(P.state.lastSync || 0).getTime() > 10 * 60000) P.sync({ silent: true }); }, 60000);

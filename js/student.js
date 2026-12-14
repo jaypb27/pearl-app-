@@ -3,7 +3,9 @@
   'use strict';
   var P = window.P, esc = P.esc;
 
-  function me() { var s = P.state.session; return s && P.state.students.find(function (x) { return x.lrn === s.lrn; }); }
+  function meRaw() { var s = P.state.session; return s && P.state.students.find(function (x) { return x.lrn === s.lrn; }); }
+  function me() { return P.stuFor(meRaw(), P.subjNow()); } // v1.8: the learner as seen in the current subject (English or Filipino)
+  function pk(st) { return st.pk || st.lrn; } // where this subject's progress is kept on the phone
   function S() { return P.state.settings; }
   /* when a teacher restarts a learner (failed releveling), start a fresh round from Day 1 */
   function applyRetest(st, pg) { // v1.7: the teacher allowed a retest → the old attempt is set aside on this phone
@@ -15,13 +17,13 @@
       if (cur) { pg.history['retest-' + aid + '-' + g.at] = cur; delete pg.results[aid]; }
       delete pg.drafts['A:' + aid]; pg.retestSeen[aid] = g.at; ch = true;
     });
-    return ch ? P.setProgress(st.lrn, pg).then(function () { return pg; }) : Promise.resolve(pg);
+    return ch ? P.setProgress(pk(st), pg).then(function () { return pg; }) : Promise.resolve(pg);
   }
   function loadPg(st) {
     return loadPg0(st).then(function (pg) { return applyRetest(st, pg); });
   }
   function loadPg0(st) {
-    return P.getProgress(st.lrn).then(function (pg) {
+    return P.getProgress(pk(st)).then(function (pg) {
       var cyc = Number(st.cycle) || 0;
       if ((Number(pg.cycle) || 0) === cyc) return pg;
       pg.history = pg.history || {};
@@ -30,7 +32,7 @@
       Object.keys(pg.drafts).forEach(function (k) { if (k.indexOf('A:') !== 0) delete pg.drafts[k]; });
       Object.keys(pg.results).forEach(function (k) { if (pg.results[k].type === 'releveling') { pg.history['test-' + k + '-' + cyc] = pg.results[k]; delete pg.results[k]; } });
       pg.cycle = cyc; pg.restarted = new Date().toISOString();
-      return P.setProgress(st.lrn, pg).then(function () { return pg; });
+      return P.setProgress(pk(st), pg).then(function () { return pg; });
     });
   }
   P.loadPg = loadPg;
@@ -48,7 +50,7 @@
     if (S().unlockMode !== 'open') {
       var fd = firstDay(st, pg);
       if (Number(L.day) > fd) {
-        var prev = P.lessonsFor(st.level).filter(function (x) { return Number(x.day) < Number(L.day) && Number(x.day) >= fd; });
+        var prev = P.lessonsFor(st.level, st.subj || 'en', st.grade).filter(function (x) { return Number(x.day) < Number(L.day) && Number(x.day) >= fd; });
         k = prev.every(function (x) { return pg.lessons[x.id]; }) ? 'open' : 'lock';
       }
     }
@@ -94,7 +96,9 @@
     var sess = P.state.session;
     return P.api('myProgress', { lrn: st.lrn, pinHash: sess.pinHash }).then(function (res) {
       var changed = false;
+      var subj = st.subj || 'en';
       (res.daily || []).forEach(function (d) {
+        var Ld = P.lessonById(d.lessonId); if (Ld && P.subjOf(Ld) !== subj) return;
         var cur = pg.lessons[d.lessonId];
         if (!cur) { pg.lessons[d.lessonId] = { score: d.score, total: d.total, completedAt: d.completedAt, syncedAt: d.syncedAt, audioStatus: d.audioStatus, audioSec: d.audioSec, fromServer: true, written: d.written, quiz: d.quiz, feedback: d.feedback }; changed = true; }
         else { if (!cur.syncedAt) { cur.syncedAt = d.syncedAt; changed = true; } if (d.feedback && JSON.stringify(cur.feedback) !== JSON.stringify(d.feedback)) { cur.feedback = d.feedback; changed = true; } }
@@ -102,11 +106,12 @@
       (res.results || []).forEach(function (r) {
         var cur = pg.results[r.assessmentId];
         var A0 = P.state.assessments.find(function (a) { return a.id === r.assessmentId; });
+        if (A0 && P.subjOf(A0) !== subj) return;
         if (!cur && A0 && A0.type === 'releveling' && st.cycleAt && String(r.completedAt) < String(st.cycleAt)) return;
         if (!cur) { pg.results[r.assessmentId] = { autoScore: r.autoScore, autoTotal: r.autoTotal, manualPending: r.manualPending, completedAt: r.completedAt, syncedAt: r.completedAt, grade: r.grade, fromServer: true }; changed = true; }
         else if (r.grade && JSON.stringify(cur.grade) !== JSON.stringify(r.grade)) { cur.grade = r.grade; changed = true; }
       });
-      return changed ? P.setProgress(st.lrn, pg).then(function () { return true; }) : false;
+      return changed ? P.setProgress(pk(st), pg).then(function () { return true; }) : false;
     }).catch(function () { return false; });
   }
 
@@ -114,6 +119,13 @@
   P.views.student = function () {
     var st = me();
     if (!st) { P.saveSession(null); return P.go('studentLogin', {}, true); }
+    if (P.hasFil()) { // v1.8: never lose an unfinished test by switching subject
+      var other = P.subjNow() === 'fil' ? 'en' : 'fil', so = P.stuFor(meRaw(), other);
+      P.getProgress(pk(so)).then(function (pg2) {
+        var t = P.state.assessments.find(function (A) { var D = pg2.drafts['A:' + A.id]; return D && D.started && !pg2.results[A.id]; });
+        if (t) { P.setSubj(other); P.rerender(); }
+      });
+    }
     loadPg(st).then(function (pg) {
       renderHome(st, pg);
       if (!P._merged) { P._merged = true; mergeServer(st, pg).then(function (ch) { if (ch) renderHome(st, pg); }); }
@@ -133,16 +145,16 @@
   function renderHome(st, pg) {
     var inTest = P.state.assessments.find(function (A) { var D = pg.drafts['A:' + A.id]; return D && D.started && !pg.results[A.id]; });
     if (inTest) { // v1.6.5: an unfinished test always comes first
-      var Dt = pg.drafts['A:' + inTest.id]; Dt.reopens = (Dt.reopens || 0) + 1; P.setProgress(st.lrn, pg);
+      var Dt = pg.drafts['A:' + inTest.id]; Dt.reopens = (Dt.reopens || 0) + 1; P.setProgress(pk(st), pg);
       P.logEvent('test-resumed', inTest.title + ' (' + Dt.reopens + 'x)');
       P.toast('Your test is not finished yet. Please complete it and tap Submit test.');
       return P.go('assess', { id: inTest.id }, true);
     }
-    var x = stats(st, pg), lessons = P.lessonsFor(st.level), s = S();
+    var x = stats(st, pg), lessons = P.lessonsFor(st.level, st.subj || 'en', st.grade), s = S();
     var next = lessons.find(function (L) { var k = P.dayStatus(st, pg, L); return k === 'open'; });
     var draft = next && pg.drafts[next.id];
     var got = earned(x, pg);
-    var tests = P.state.assessments.filter(function (A) { var g = P.retestGrant(A, st); return (A.open || (g && g.until)) && (P.forLearner(A, st) || g); });
+    var tests = P.state.assessments.filter(function (A) { var g = P.retestGrant(A, st); return P.subjOf(A) === (st.subj || 'en') && (A.open || (g && g.until)) && (P.forLearner(A, st) || g); });
     var tstate = function (A) { return P.testState(A, null, st); }, twin = function (A) { return P.testWin(A, st); };
     var weeks = P.groupBy(lessons, function (L) { return L.week || Math.ceil(L.day / 5); });
     var ini = (st.first || '?').charAt(0) + (st.last || '').charAt(0);
@@ -156,13 +168,17 @@
     var C = 2 * Math.PI * 30, pc = Math.min(1, x.pearls / (Number(s.totalDays) || 40));
     var h = topbar('<button class="icon-btn bell-btn" data-msgs title="Messages" aria-label="Messages">' + P.icon('bell', 21) + '<span class="bdg hide">0</span></button><button class="icon-btn" data-out title="Log out">' + P.icon('logout', 20) + '</button>') + '<div class="s-app lv-' + esc(st.level) + '" id="s-home">';
     /* HOME */
-    h += '<section data-panel="home"' + (tab === 'home' ? '' : ' class="hide"') + '>' +
-      '<div class="s-hero"><div class="row" style="flex-wrap:nowrap"><div class="avatar">' + esc(ini) + '</div><div class="grow" style="position:relative;z-index:1;min-width:0"><h2>Hi, ' + esc(P.cap(st.first)) + '!</h2><div class="small" style="opacity:.92">' + esc(st.section) + ' · <b>' + esc(P.alias(st.level)) + '</b>' + (Number(st.cycle) ? ' · Round ' + (Number(st.cycle) + 1) : '') + '</div></div>' +
+    var fil = st.subj === 'fil', unplaced = fil && !st.level;
+    var subjSeg = P.hasFil() ? '<div class="subj-seg" role="tablist">' + P.subjects().map(function (k) { var on = (st.subj || 'en') === k; return '<button role="tab" aria-selected="' + on + '" class="' + (on ? 'on' : '') + '" data-subj="' + k + '">' + esc(P.subjName(k)) + '</button>'; }).join('') + '</div>' : '';
+    h += '<section data-panel="home"' + (tab === 'home' ? '' : ' class="hide"') + '>' + subjSeg +
+      '<div class="s-hero"><div class="row" style="flex-wrap:nowrap"><div class="avatar">' + esc(ini) + '</div><div class="grow" style="position:relative;z-index:1;min-width:0"><h2>Hi, ' + esc(P.cap(st.first)) + '!</h2><div class="small" style="opacity:.92">' + esc(st.section) + ' · ' + (P.hasFil() ? esc(P.subjName(st.subj || 'en')) + ': ' : '') + '<b>' + (unplaced ? 'not yet placed' : esc(P.alias(st.level))) + '</b>' + (Number(st.cycle) ? ' · Round ' + (Number(st.cycle) + 1) : '') + '</div></div>' +
       '<div class="ring"><svg width="70" height="70"><circle cx="35" cy="35" r="30" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="7"/><circle cx="35" cy="35" r="30" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + C + '" stroke-dashoffset="' + (C * (1 - pc)) + '"/></svg><b>' + Math.round(pc * 100) + '%</b></div></div>' +
       '<div class="s-stats"><div><b>' + x.pearls + '</b><span>' + P.icon('pearl', 12) + ' Pearls</span></div><div><b>' + x.points + '</b><span>' + P.icon('star', 12) + ' Points</span></div><div><b>' + x.streak + '</b><span>' + P.icon('flame', 12) + ' Streak</span></div><div><b>' + (x.avg ? x.avg + '%' : '—') + '</b><span>' + P.icon('target', 12) + ' Quiz avg</span></div></div></div>';
     if (Number(st.cycle) > 0 && !x.pearls) h += '<div class="note info" style="margin-top:14px"><b>Fresh start!</b> You are continuing in the <b>' + esc(st.level) + '</b> level and starting again from <b>Day 1</b>. Every pearl counts — you can do it!</div>';
     h += '<div class="panel-title"><h2>Today</h2><span class="small muted">' + esc(new Date().toLocaleDateString('en-PH', { weekday: 'long', month: 'short', day: 'numeric' })) + '</span></div>';
-    if (next) {
+    if (unplaced) {
+      h += '<div class="card center"><div class="big-pearl" style="width:60px;height:60px"></div><h3 style="justify-content:center">' + esc(P.subjName('fil')) + ': not yet placed</h3><p class="muted small">Take the <b>' + esc(P.subjName('fil')) + ' pre-test</b> when it is open (see Tests), or wait for your teacher to place you in a level. Then your ' + esc(P.subjName('fil')) + ' pearls will appear here.</p></div>';
+    } else if (next) {
       h += '<div class="card next-card"><div class="row between"><span class="chip ' + esc(st.level) + '">Day ' + esc(next.day) + ' · Week ' + esc(next.week) + '</span><span class="small muted">' + P.icon('clock', 14) + ' ' + (draft ? 'Step ' + ((draft.step || 0) + 1) + ' of 5' : '25 minutes') + '</span></div>' +
         '<div class="news-title" style="margin:12px 0 6px">' + esc(next.title) + '</div><div class="row small muted" style="gap:14px"><span>' + P.icon('words', 15) + ' ' + esc((next.vocab || []).length) + ' words</span><span>' + P.icon('check', 15) + ' ' + esc((next.questions || []).length) + ' questions</span><span>' + P.icon('mic', 15) + ' speaking</span></div>' +
         '<button class="btn block lg" style="margin-top:14px" data-open="' + esc(next.id) + '">' + (draft ? 'Continue' : 'Start today\'s pearl') + ' ' + P.icon('play', 16) + '</button></div>';
@@ -186,8 +202,11 @@
       }).join('') + '</div></div>';
     });
     h += '<div class="row tiny muted" style="margin-top:10px;gap:14px"><span><span class="dot" style="background:var(--ok)"></span> finished</span><span><span class="dot" style="background:#F2B33D"></span> waiting for internet</span><span>' + P.icon('lock', 12) + ' not yet open</span>' + (Number(s.maxPerDay) ? '<span>' + P.icon('clock', 12) + ' tomorrow (' + esc(s.maxPerDay) + ' per day)</span>' : '') + '</div>' + (opensAt && nextDay <= (Number(s.totalDays) || 40) ? '<div class="note info small" style="margin-top:10px">' + P.icon('calendar', 14) + ' Day ' + nextDay + ' opens <b>' + esc(P.fmtWhen(opensAt)) + '</b>.</div>' : '') + '</div>';
-    var extras = P.extrasFor(st.level);
-    if (extras.length) h += '<div class="panel-title"><h2>Extra Reading</h2></div><div class="card">' + extras.map(function (L) { return '<div class="list-row"><div class="list-ic">' + P.icon('book', 20) + '</div><span class="grow"><b>' + esc(L.title) + '</b></span><button class="btn soft sm" data-extra="' + esc(L.id) + '">Read</button></div>'; }).join('') + '</div>';
+    var extras = P.extrasFor(st.level, st.subj || 'en', st.grade);
+    if (extras.length) { // v1.8: more reading materials, grouped by category
+      var byCat = P.groupBy(P.sortBy(extras, function (L) { return L.title; }), function (L) { return L.category || 'More to read'; });
+      h += '<div class="panel-title"><h2>More Reading</h2></div>' + Object.keys(byCat).sort().map(function (c) { return '<div class="card" style="margin-bottom:10px"><div class="small" style="font-weight:800;color:var(--brand);margin-bottom:4px">' + esc(c) + '</div>' + byCat[c].map(function (L) { return '<div class="list-row"><div class="list-ic">' + P.icon('book', 20) + '</div><span class="grow"><b>' + esc(L.title) + '</b>' + (L.author ? '<div class="tiny muted">' + esc(L.author) + '</div>' : '') + '</span><button class="btn soft sm" data-extra="' + esc(L.id) + '">Read</button></div>'; }).join('') + '</div>'; }).join('');
+    }
     h += '</section>';
     /* TESTS */
     h += '<section data-panel="tests"' + (tab === 'tests' ? '' : ' class="hide"') + '><div class="panel-title"><h2>Tests & Assessments</h2></div><div class="card">' + (tests.length ? tests.map(function (A) {
@@ -213,11 +232,13 @@
     P.$$('.bnav [data-tab]').forEach(function (b) { b.onclick = function () { P._stab = b.dataset.tab; P.$$('[data-panel]').forEach(function (p) { p.classList.toggle('hide', p.dataset.panel !== P._stab); }); P.$$('.bnav [data-tab]').forEach(function (x) { x.classList.toggle('on', x === b); }); window.scrollTo(0, 0); }; });
     P.$$('[data-out]').forEach(function (b) { b.onclick = P.logout; });
     P.$$('[data-msgs]').forEach(function (b) { b.onclick = function () { P.Msg.open(); }; });
+    if (P.Survey) P.Survey.learnerCard().then(function (html) { var bd = P.$('#board'); if (html && bd && !P.$('.sv-card')) { bd.insertAdjacentHTML('beforebegin', html); P.$$('[data-svans]').forEach(function (b) { b.onclick = function () { P.Survey.answerLearner(b.dataset.svans); }; }); } });
+    P.$$('[data-subj]').forEach(function (b) { b.onclick = function () { if (b.dataset.subj === P.subjNow()) return; P.setSubj(b.dataset.subj); P._merged = false; P.rerender(); }; });
     P.Msg.load().then(function () { P.Msg.badge(); P.Msg.fetch(); });
     P.$$('[data-open]').forEach(function (b) { b.onclick = function () { P.go('lesson', { id: b.dataset.open }); }; });
     P.$$('[data-test]').forEach(function (b) { b.onclick = function () { P.go('assess', { id: b.dataset.test }); }; });
     P.$$('[data-recset]').forEach(function (b) { b.onclick = function (e) { e.preventDefault(); recoverySetup(st); }; });
-    P.$$('[data-reclater]').forEach(function (b) { b.onclick = function () { pg.recLater = 1; P.setProgress(st.lrn, pg).then(P.rerender); }; });
+    P.$$('[data-reclater]').forEach(function (b) { b.onclick = function () { pg.recLater = 1; P.setProgress(pk(st), pg).then(P.rerender); }; });
     P.$$('[data-extra]').forEach(function (b) { b.onclick = function () { P.go('lesson', { id: b.dataset.extra, extra: 1 }); }; });
     P.$$('.shell').forEach(function (el) {
       el.onclick = function () {
@@ -231,19 +252,19 @@
     voiceJourney(st, pg);
     // badge notification
     var newB = got.filter(function (b) { return !pg.badges['seen_' + b]; });
-    if (newB.length) { newB.forEach(function (b) { pg.badges['seen_' + b] = 1; }); P.setProgress(st.lrn, pg); }
+    if (newB.length) { newB.forEach(function (b) { pg.badges['seen_' + b] = 1; }); P.setProgress(pk(st), pg); }
     if (P._boardCache) paintBoard(P._boardCache, st);
   }
 
   function loadBoard(st, pg) {
     var ids = Object.keys(pg.lessons).filter(function (id) { var L = P.lessonById(id); return L && L.level === st.level; });
     var last = P.sortBy(ids.map(P.lessonById), function (L) { return -Number(L.day); })[0];
-    var target = last || P.lessonsFor(st.level)[0];
+    var target = last || P.lessonsFor(st.level, st.subj || 'en', st.grade)[0];
     if (!target || !P.apiUrl()) return;
     P.api('board', { lessonId: target.id, lrn: st.lrn }).then(function (res) {
       P._boardCache = { lesson: target, list: res.list };
       var mine = res.list.findIndex(function (x) { return x.me; });
-      if (mine >= 0 && mine < 3 && !pg.badges.early) { pg.badges.early = 1; P.setProgress(st.lrn, pg); }
+      if (mine >= 0 && mine < 3 && !pg.badges.early) { pg.badges.early = 1; P.setProgress(pk(st), pg); }
       if (P.$('#board')) paintBoard(P._boardCache, st);
     }).catch(function () { });
   }
@@ -274,7 +295,7 @@
       P.busy(e.target, true);
       Promise.all([P.pinHash(st.lrn, a), P.pinHash(st.lrn, b)]).then(function (h) {
         return P.api('changePin', { lrn: st.lrn, pinHash: h[0], newHash: h[1] }).then(function () {
-          st.pin = h[1]; P.kvSet('students', P.state.students); return P.saveSession(Object.assign({}, P.state.session, { pinHash: h[1] }));
+          meRaw().pin = h[1]; P.kvSet('students', P.state.students); return P.saveSession(Object.assign({}, P.state.session, { pinHash: h[1] }));
         });
       }).then(function () { m.close(); P.toast('PIN changed ✓', 'ok'); }).catch(function (err) { P.busy(e.target, false); msg.textContent = err.message; });
     };
@@ -298,7 +319,7 @@
       if (P.recNorm(a) !== P.recNorm(a2)) { msg.textContent = 'The answers do not match.'; return; }
       P.busy(e.target, true);
       P.recHash(st.lrn, a).then(function (h) { return P.api('setRecovery', { lrn: st.lrn, pinHash: P.state.session.pinHash, birth: b, q: q, ansHash: h, device: P.deviceId() }); })
-        .then(function () { st.recSet = true; st.recQ = q; P.kvSet('students', P.state.students); m.close(); P.toast('PIN recovery is set up ✓', 'ok'); P.rerender(); })
+        .then(function () { var rw = meRaw(); rw.recSet = true; rw.recQ = q; P.kvSet('students', P.state.students); m.close(); P.toast('PIN recovery is set up ✓', 'ok'); P.rerender(); })
         .catch(function (err) { P.busy(e.target, false); msg.textContent = err.message; });
     };
   }
@@ -329,7 +350,23 @@
       if (opts.onLeave) opts.onLeave(Guard.leaves);
     };
     var onVis = function () { if (document.hidden) left(); };
-    var onBlur = function () { if (!document.hidden && !document.hasFocus()) showVeil('The app is in the background.'); };
+    var blurT = null;
+    var onBlur = function () {
+      if (document.hidden || document.hasFocus()) return;
+      if (!opts.strict) return showVeil('The app is in the background.');
+      // v1.8 exam: a pop-up app over the test (chat heads, floating windows, assistants) counts as leaving, after a short grace for system prompts
+      clearTimeout(blurT); blurT = setTimeout(function () { if (!document.hasFocus() && !document.hidden && !Guard.quiet) { if (logged++ < 25) P.logEvent('overlay-app', label); Guard.leaves++; showVeil('Another app or window was opened over the test. This was recorded.'); if (opts.onLeave) opts.onLeave(Guard.leaves); } }, 1500);
+    };
+    var W0 = window.innerWidth, H0 = window.innerHeight, splitT = null;
+    var onResize = function () { // v1.8 exam: split screen / pop-up view shrinks the window (the keyboard is ignored)
+      if (!opts.strict) return;
+      clearTimeout(splitT); splitT = setTimeout(function () {
+        var typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+        if (window.innerWidth < W0 * 0.8 || (!typing && window.innerHeight < H0 * 0.6)) { if (logged++ < 25) P.logEvent('split-screen', label); Guard.leaves++; showVeil('Split screen or a pop-up window is not allowed during the test. This was recorded.'); if (opts.onLeave) opts.onLeave(Guard.leaves); }
+        else { W0 = Math.max(W0, window.innerWidth); }
+      }, 700);
+    };
+    var onPaste = function (e) { if (!opts.strict) return; e.preventDefault(); P.logEvent('paste-attempt', label); P.toast('Pasting is turned off during the test. Type your own answer.'); };
     var stop = function (e) { if (e.target.closest && e.target.closest('textarea, input')) return; e.preventDefault(); };
     var onCopy = function (e) { if (e.target.closest && e.target.closest('textarea, input')) return; e.preventDefault(); P.logEvent('copy-attempt', label); P.toast('Copying is turned off for PEARL materials.'); };
     var onKey = function (e) { if (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey && /^[345s]$/i.test(e.key))) { P.logEvent('screenshot-key', label); try { navigator.clipboard.writeText(''); } catch (x) { } showVeil('Screenshots are not allowed. This was recorded.'); } };
@@ -337,7 +374,10 @@
     document.addEventListener('visibilitychange', onVis); window.addEventListener('blur', onBlur);
     document.addEventListener('contextmenu', stop); document.addEventListener('copy', onCopy); document.addEventListener('cut', onCopy);
     document.addEventListener('keyup', onKey); window.addEventListener('beforeprint', onPrint);
+    window.addEventListener('resize', onResize); document.addEventListener('paste', onPaste, true);
+    if (opts.strict) document.body.classList.add('exam-mode');
     return function () {
+      clearTimeout(blurT); clearTimeout(splitT); window.removeEventListener('resize', onResize); document.removeEventListener('paste', onPaste, true); document.body.classList.remove('exam-mode');
       Guard.on = false; document.body.classList.remove('protect'); wm.remove(); if (veil) veil.remove();
       document.removeEventListener('visibilitychange', onVis); window.removeEventListener('blur', onBlur);
       document.removeEventListener('contextmenu', stop); document.removeEventListener('copy', onCopy); document.removeEventListener('cut', onCopy);
@@ -462,7 +502,7 @@
     var D = pg.drafts[L.id] || { step: 0, said: {}, read: false, answers: [], quizDone: false, written: [], reflection: {}, startedAt: new Date().toISOString(), stepSec: [0, 0, 0, 0, 0] };
     pg.drafts[L.id] = D;
     var saveT = null, rec = null, stepT0 = Date.now(), tick = null, audioURL = null;
-    var save = function () { clearTimeout(saveT); saveT = setTimeout(function () { P.setProgress(st.lrn, pg); }, 300); };
+    var save = function () { clearTimeout(saveT); saveT = setTimeout(function () { P.setProgress(pk(st), pg); }, 300); };
     var canGo = function (i) { if (i === 0) return true; if (i >= 1 && !allSaid()) return false; if (i >= 2 && !D.read) return false; if (i >= 3 && !D.quizDone) return false; if (i >= 4 && !writeOk()) return false; return true; };
     var allSaid = function () { return (L.vocab || []).every(function (v) { return D.said[v.word]; }); };
     var minW = function () { return Number((S().minWords || {})[L.level]) || 8; };
@@ -472,7 +512,7 @@
     P.$('[data-back]').onclick = function () { save(); history.back(); };
     var unguard = Guard.start(st, 'Day ' + L.day + ' ' + L.level, { onLeave: function (n) { D.leaves = n + (D.leavesBefore || 0); save(); } });
     D.leavesBefore = D.leaves || 0;
-    P.cleanup = function () { unguard(); clearInterval(tick); if (rec) rec.cancel(); P.setProgress(st.lrn, pg); if (audioURL) URL.revokeObjectURL(audioURL); };
+    P.cleanup = function () { unguard(); clearInterval(tick); if (rec) rec.cancel(); P.setProgress(pk(st), pg); if (audioURL) URL.revokeObjectURL(audioURL); };
     tick = setInterval(function () {
       var el = P.$('#tm'); var spent = (D.stepSec[D.step] || 0) + (Date.now() - stepT0) / 1000; var left = (Number(S().stepMinutes) || 5) * 60 - spent;
       if (el) { el.textContent = (left < 0 ? '+' : '') + P.mmss(Math.abs(left)); el.parentNode.classList.toggle('over', left < 0); }
@@ -690,17 +730,17 @@
       var used = usedVocab(L, written.join(' '));
       var ac = P.Check.writing(L, written, minW()); delete ac.items;
       var now = new Date().toISOString();
-      var r = { id: st.lrn + '-' + L.id + '-' + P.uid(), level: L.level, day: L.day, lessonId: L.id, title: L.title, score: D.score, total: D.total, quiz: D.answers, written: written, wordCount: P.words(written.join(' ')), vocabUsed: used, autoCheck: ac, audioStatus: D.live && !D.audioSec ? 'live' : 'recorded', audioSec: D.live ? 0 : D.audioSec, reflection: D.reflection, steps: D.stepSec.map(Math.round), leaves: D.leaves || 0, cycle: st.cycle || 0, syId: S().syId || '', startedAt: D.startedAt, completedAt: now, device: P.deviceId() };
+      var r = { id: st.lrn + '-' + L.id + '-' + P.uid(), subject: P.subjOf(L), level: L.level, day: L.day, lessonId: L.id, title: L.title, score: D.score, total: D.total, quiz: D.answers, written: written, wordCount: P.words(written.join(' ')), vocabUsed: used, autoCheck: ac, audioStatus: D.live && !D.audioSec ? 'live' : 'recorded', audioSec: D.live ? 0 : D.audioSec, reflection: D.reflection, steps: D.stepSec.map(Math.round), leaves: D.leaves || 0, cycle: st.cycle || 0, syId: S().syId || '', startedAt: D.startedAt, completedAt: now, device: P.deviceId() };
       if (D.live) { r.audioStatus = 'live'; r.audioSec = 0; }
       var before = earned(stats(st, pg), pg);
       pg.lessons[L.id] = { score: r.score, total: r.total, completedAt: now, audioStatus: r.audioStatus, audioSec: r.audioSec, wordCount: r.wordCount, written: written, quiz: D.answers };
       delete pg.drafts[L.id];
-      var jobs = [P.setProgress(st.lrn, pg)];
+      var jobs = [P.setProgress(pk(st), pg)];
       // keep the very first submitted recording for the Voice Journey
       if (r.audioStatus === 'recorded') jobs.push(P.blobGet('voice-first:' + st.lrn).then(function (f) { if (!f) return P.blobGet(key).then(function (b) { if (b) return P.blobSet('voice-first:' + st.lrn, b); }); }));
       jobs.push(P.blobDel('first:' + st.lrn + ':' + L.id));
       Promise.all(jobs).then(function () {
-        return P.queue('daily', { lrn: st.lrn, pinHash: P.state.session.pinHash, rec: r }, r.audioStatus === 'recorded' ? [{ key: key, itemId: 'main' }] : []);
+        return P.queue('daily', { lrn: st.lrn, pk: st.pk, pinHash: P.state.session.pinHash, rec: r }, r.audioStatus === 'recorded' ? [{ key: key, itemId: 'main' }] : []);
       }).then(function () {
         cleanupOld(st, pg, L.id);
         var after = stats(st, pg), nb = earned(after, pg).filter(function (b) { return before.indexOf(b) < 0; });
@@ -747,7 +787,7 @@
       }
       pg.drafts['A:' + A.id] = D;
       var items = P.assessmentItems(A), recs = {}, tick;
-      var save = function () { P.setProgress(st.lrn, pg); };
+      var save = function () { P.setProgress(pk(st), pg); };
       var typeLbl = { pre: 'Pre-Test', post: 'Post-Test', releveling: 'Releveling Exam', monthly: 'Monthly Long Quiz', exam: 'Term Exam' }[A.type] || 'Assessment';
       if (!D.started) {
         P.$('#app').innerHTML = P.topbar() + '<div class="narrow"><div class="card center"><div style="font-size:2.4rem">📝</div><span class="chip">' + typeLbl + '</span><h2 style="margin-top:8px">' + esc(A.title) + '</h2><p>' + esc(A.instructions || 'Read each item carefully and answer honestly.') + '</p>' +
@@ -758,12 +798,17 @@
       }
       var h = '<div class="lesson-top exam-top"><div class="row"><span class="exam-lock" title="Exam mode">' + P.icon('lock', 18) + '</span><div class="grow"><div class="small muted">' + typeLbl + '</div><b>' + esc(A.title) + '</b></div>' + (A.timeMin || P.testWin(A, st).closesIso ? '<span class="timer" id="atm"></span>' : '') + '</div></div><div class="wrap" style="max-width:820px">';
       var n = 0;
+      /* v1.8: each phone gets its own order of questions (within each part) and of choices — fixed per learner, so it stays the same if the test is reopened.
+         The answer saved is always the original letter, so scoring and item analysis are unchanged. */
+      var mix = A.shuffle !== false && S().shuffleTests !== false, rnd = P.seededRand(st.lrn + '|' + A.id + '|' + (st.subj || 'en'));
+      var keepOpts = function (it) { var o = (it.opts || []).filter(function (x) { return String(x || '').trim(); }); return o.length <= 2 || o.some(function (x) { return /\b(all|none|both|neither) of (the|these)|all the above|none of the above|lahat ng|wala sa|parehong|^\s*[a-d]\s*(and|at)\s*[a-d]\b/i.test(String(x)); }); };
       (A.sections || []).forEach(function (sec) {
         h += '<div class="card" style="margin-bottom:12px"><h3>' + esc(sec.title || '') + '</h3>' + (sec.passage ? '<div class="passage" style="margin-bottom:12px">' + String(sec.passage).split(/\n\s*\n/).map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</div>' : '');
-        (sec.items || []).forEach(function (it) {
+        (mix ? P.shuffled(sec.items || [], rnd) : (sec.items || [])).forEach(function (it) {
           n++; var a = D.answers[it.id];
           h += '<div class="q-card" style="margin-bottom:10px"><div class="q-num">Item ' + n + ' · ' + (Number(it.pts) || 1) + ' pt' + ((Number(it.pts) || 1) > 1 ? 's' : '') + '</div><div class="q-text" style="font-size:1.02rem">' + esc(it.q) + '</div>';
-          if (it.type === 'mcq') h += (it.opts || []).map(function (o, k) { var L = 'ABCDEFGH'.charAt(k); if (!String(o || '').trim()) return ''; return '<button class="opt ' + (a === L ? 'sel' : '') + '" data-mcq="' + esc(it.id) + '" data-o="' + L + '"><b>' + L + '</b><span>' + esc(o) + '</span></button>'; }).join('');
+          if (it.type === 'mcq') { var oo = (it.opts || []).map(function (o, k) { return { o: o, L: 'ABCDEFGH'.charAt(k) }; }).filter(function (x) { return String(x.o || '').trim(); }); if (mix && !keepOpts(it)) oo = P.shuffled(oo, rnd);
+            h += oo.map(function (x, k) { return '<button class="opt ' + (a === x.L ? 'sel' : '') + '" data-mcq="' + esc(it.id) + '" data-o="' + x.L + '"><b>' + 'ABCDEFGH'.charAt(k) + '</b><span>' + esc(x.o) + '</span></button>'; }).join(''); }
           else if (it.type === 'short') h += '<input class="in" data-txt="' + esc(it.id) + '" value="' + esc(a || '') + '" placeholder="Your answer">';
           else if (it.type === 'essay') h += '<textarea class="in" data-txt="' + esc(it.id) + '" placeholder="Write your answer…">' + esc(a || '') + '</textarea>';
           else if (it.type === 'spelling') h += '<div class="row"><button class="btn soft sm" data-spell="' + esc(it.word) + '">🔊 Hear the word</button><input class="in grow" style="max-width:300px" data-txt="' + esc(it.id) + '" value="' + esc(a || '') + '" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type the word"></div>';
@@ -783,7 +828,7 @@
         b.onclick = function () {
           var id = b.dataset.orec, lab = P.$('#os-' + id);
           if (recs[id]) { recs[id].stop().then(function (r) { delete recs[id]; b.textContent = '🎙️ Record again'; if (r.sec < 3) { lab.textContent = 'Too short, try again.'; return; } P.blobSet('arec:' + st.lrn + ':' + A.id + ':' + id, r.blob).then(function () { D.audio[id] = r.sec; save(); lab.textContent = 'Recorded ' + P.mmss(r.sec) + ' ✓'; count(); }); }); return; }
-          var R = new P.Recorder(); R.start(function (s) { lab.textContent = '● Recording ' + P.mmss(s); }).then(function () { recs[id] = R; b.textContent = '⏹ Stop'; }).catch(function (e) { lab.textContent = e.message; });
+          var R = new P.Recorder(); Guard.quiet = true; R.start(function (s) { lab.textContent = '● Recording ' + P.mmss(s); }).then(function () { recs[id] = R; b.textContent = '⏹ Stop'; }).catch(function (e) { lab.textContent = e.message; }).then(function () { setTimeout(function () { Guard.quiet = false; }, 2500); });
         };
       });
       var Wc = P.testWin(A, st), closeT = Wc.closesIso ? new Date(Wc.closesIso).getTime() - (Number(P.state.clockOffset) || 0) : 0;
@@ -792,7 +837,7 @@
         tick = setInterval(function () { var left = (end - Date.now()) / 1000, el = P.$('#atm'); if (el) el.textContent = P.mmss(Math.max(0, left)); if (left <= 0) { clearInterval(tick); P.toast('Time is up! Submitting your test.'); finish(); } }, 1000);
       }
       var maxL = Number(S().maxLeavesTest) || 0, done = false;
-      var unguard = Guard.start(st, 'Test: ' + A.title, {
+      var unguard = Guard.start(st, 'Test: ' + A.title, { strict: true,
         leaveNote: function (n) { return maxL ? 'You left the test ' + n + ' time' + (n > 1 ? 's' : '') + '. After ' + maxL + ', your test is submitted automatically.' : 'Leaving the test is recorded.'; },
         onLeave: function (n) { D.leaves = (D.leaves || 0) + 1; save(); if (maxL && D.leaves >= maxL && !done) { P.logEvent('test-auto-submit', A.title + ' after ' + D.leaves + ' exits'); finish(true); } }
       });
@@ -823,11 +868,11 @@
           else manual += pts;
         });
         var now = new Date().toISOString();
-        var r = { id: st.lrn + '-' + A.id + '-' + P.uid(), assessmentId: A.id, title: A.title, type: A.type, level: st.level, answers: D.answers, auto: detail, autoScore: auto, autoTotal: autoTotal, manualPending: manual, completedAt: now, startedAt: D.started, leaves: D.leaves || 0, exitTries: D.exitTries || 0, reopens: D.reopens || 0, autoSubmitted: !!byLeaving, device: P.deviceId(), cycle: st.cycle || 0, syId: S().syId || '' };
+        var r = { id: st.lrn + '-' + A.id + '-' + P.uid(), subject: P.subjOf(A), assessmentId: A.id, title: A.title, type: A.type, level: st.level, answers: D.answers, auto: detail, autoScore: auto, autoTotal: autoTotal, manualPending: manual, completedAt: now, startedAt: D.started, leaves: D.leaves || 0, exitTries: D.exitTries || 0, reopens: D.reopens || 0, autoSubmitted: !!byLeaving, device: P.deviceId(), cycle: st.cycle || 0, syId: S().syId || '' };
         var blobs = items.filter(function (it) { return it.type === 'oral' && D.audio[it.id]; }).map(function (it) { return { key: 'arec:' + st.lrn + ':' + A.id + ':' + it.id, itemId: it.id }; });
         pg.results[A.id] = { autoScore: auto, autoTotal: autoTotal, manualPending: manual, completedAt: now, type: A.type };
         delete pg.drafts['A:' + A.id];
-        P.setProgress(st.lrn, pg).then(function () { return P.queue('result', { lrn: st.lrn, pinHash: P.state.session.pinHash, rec: r }, blobs); })
+        P.setProgress(pk(st), pg).then(function () { return P.queue('result', { lrn: st.lrn, pk: st.pk, pinHash: P.state.session.pinHash, rec: r }, blobs); })
           .then(function () { if (!byLeaving) P.confetti(60); else P.modal('Test submitted', '<p>Your test was submitted automatically because you left the app ' + (D.leaves || 0) + ' times.</p>'); assessDone(st, A, pg.results[A.id]); });
       }
     });
