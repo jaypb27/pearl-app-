@@ -52,17 +52,33 @@
     var vis = (opt.learners || P.Paper.visible()).filter(function (s) { return s.active !== false; });
     var secs = P.sections().filter(function (x) { return vis.some(function (s) { return s.section === x; }); });
     var perSaved = 4; try { perSaved = Number(localStorage.getItem('pearl_omr_per')) || 4; } catch (e) { }
-    var o = { per: perSaved, what: opt.A ? 'test' : 'daily', aid: opt.A ? opt.A.id : '', subj: P.subjNow(), level: 'Beginner', from: Math.max(1, P.releasedDay() - 4), to: Math.max(1, P.releasedDay()), hand: true, noPhone: !opt.learners, secs: {} };
+    var o = { per: perSaved, what: opt.A ? 'test' : 'daily', aid: opt.A ? opt.A.id : '', subj: P.subjNow(), level: 'Beginner', from: Math.max(1, P.releasedDay() - 4), to: Math.max(1, P.releasedDay()), hand: true, secs: {}, pick: {}, q: '' };
+    try { o.mode = opt.learners ? 'all' : (localStorage.getItem('pearl_omr_who') || 'nophone'); } catch (e) { o.mode = 'nophone'; }
     (opt.secs || secs).forEach(function (x) { o.secs[x] = true; });
     var m = P.modal('🖨 Paper answer sheets', '', { wide: true, foot: '<span class="small muted grow" id="pcnt"></span><button class="btn ghost" data-x>Cancel</button><button class="btn" id="pgo">Make the sheets</button>' });
     var mb = P.$('.mb', m);
-    var who = function () {
+    var dash = function () { return (P.T && (P.T._dash || P.T.dash)) || { results: [], daily: [] }; };
+    var base = function () { // learners in the ticked sections who can take this test / are in this level
+      var A = P.state.assessments.find(function (a) { return a.id === o.aid; });
       return vis.filter(function (s) {
         if (!opt.learners && !o.secs[s.section]) return false;
-        if (o.noPhone && s.device) return false;
         if (o.what === 'daily') return (P.lvOf(raw(s.lrn) || s, o.subj) || '') === o.level;
-        var A = P.state.assessments.find(function (a) { return a.id === o.aid; });
-        return !A || P.forLearner(A, raw(s.lrn) || s);
+        return !A || P.forLearner(A, raw(s.lrn) || s) || P.retestGrant(A, raw(s.lrn) || s);
+      });
+    };
+    var notYet = function (s) {
+      var d = dash();
+      if (o.what === 'test') return !(d.results || []).some(function (r) { return String(r.lrn) === String(s.lrn) && r.assessmentId === o.aid; });
+      var need = o.to - o.from + 1, got = {};
+      (d.daily || []).forEach(function (r) { if (String(r.lrn) === String(s.lrn) && (r.subject || 'en') === o.subj && Number(r.day) >= o.from && Number(r.day) <= o.to) got[r.day] = 1; });
+      return Object.keys(got).length < need;
+    };
+    var who = function () {
+      return base().filter(function (s) {
+        if (o.mode === 'nophone') return !s.device;
+        if (o.mode === 'notyet') return notYet(s);
+        if (o.mode === 'pick') return !!o.pick[s.lrn];
+        return true;
       });
     };
     var paint = function () {
@@ -74,26 +90,42 @@
         (o.what === 'test' ? '<div class="field"><label class="f">Test</label><select class="in" id="paid"><option value="">— choose —</option>' + tests.map(function (A) { return '<option value="' + esc(A.id) + '" ' + (o.aid === A.id ? 'selected' : '') + '>' + esc(A.title) + '</option>'; }).join('') + '</select></div>'
           : '<div class="grid g3"><div class="field"><label class="f">Level</label><select class="in" id="plv">' + P.LEVELS.map(function (l) { return '<option ' + (o.level === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div><div class="field"><label class="f">From day</label><input class="in" type="number" min="1" id="pfrom" value="' + o.from + '"></div><div class="field"><label class="f">To day</label><input class="in" type="number" min="1" id="pto" value="' + o.to + '"></div></div>' +
             '<label class="check small"><input type="checkbox" id="phand" ' + (o.hand ? 'checked' : '') + '> Also print the lessons (reading, words, quiz questions, writing task) as handouts</label><p class="tiny muted" style="margin:2px 0 8px">Up to 8 days fit on a full-page sheet, ' + O.F[2].daysPer + ' on a small card.</p>') +
-        (opt.learners ? '<p class="small"><b>' + vis.length + '</b> selected learner(s).</p>' : '<div class="field"><label class="f">Sections</label><div class="pick-list cols">' + secs.map(function (x) { return '<label class="check small"><input type="checkbox" data-psec="' + esc(x) + '" ' + (o.secs[x] ? 'checked' : '') + '> ' + esc(x) + '</label>'; }).join('') + '</div></div>') +
-        '<label class="check small"><input type="checkbox" id="pnoph" ' + (o.noPhone ? 'checked' : '') + '> Only learners <b>without a registered phone</b></label>';
+        (opt.learners ? '<p class="small"><b>' + vis.length + '</b> learner(s) selected in the Learners list.</p>' : '<div class="field"><div class="row between" style="margin-bottom:4px"><label class="f" style="margin:0">Sections</label><span><button type="button" class="btn xs soft" data-sall>All</button> <button type="button" class="btn xs soft" data-snone>None</button></span></div><div class="pick-list cols">' + secs.map(function (x) { return '<label class="check small"><input type="checkbox" data-psec="' + esc(x) + '" ' + (o.secs[x] ? 'checked' : '') + '> ' + esc(x) + '</label>'; }).join('') + '</div></div>') +
+        '<div class="field"><label class="f">Who gets an answer sheet</label><div class="seg wrap">' + [['all', 'Everyone'], ['nophone', 'No registered phone'], ['notyet', o.what === 'test' ? 'Has not taken this test' : 'Has not done these days'], ['pick', 'Choose learners…']].map(function (x) { return '<button type="button" data-pwho="' + x[0] + '" class="' + (o.mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div></div>' +
+        (o.mode === 'pick' ? '<div class="card" style="padding:10px;margin-top:-4px"><div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:6px"><input class="in grow" id="pq" placeholder="🔍 Search a name or LRN" value="' + esc(o.q) + '" style="min-width:180px"><button type="button" class="btn xs soft" data-pkall>Tick all shown</button><button type="button" class="btn xs soft" data-pknone>Untick all</button></div><div id="pklist" class="pick-list" style="max-height:260px;overflow:auto"></div></div>' : '');
       P.$$('[data-ps]', mb).forEach(function (b) { b.onclick = function () { keep(); o.subj = b.dataset.ps; o.aid = ''; paint(); }; });
       P.$$('[data-pper]', mb).forEach(function (b) { b.onclick = function () { keep(); o.per = Number(b.dataset.pper); try { localStorage.setItem('pearl_omr_per', o.per); } catch (e) { } paint(); }; });
       P.$$('[data-pw]', mb).forEach(function (b) { b.onclick = function () { keep(); o.what = b.dataset.pw; paint(); }; });
       P.$$('[data-psec]', mb).forEach(function (el) { el.onchange = function () { o.secs[el.dataset.psec] = el.checked; count(); }; });
-      P.$$('#paid, #plv, #pfrom, #pto, #phand, #pnoph', mb).forEach(function (el) { el.onchange = function () { keep(); count(); }; });
+      P.$$('#paid, #plv, #pfrom, #pto, #phand', mb).forEach(function (el) { el.onchange = function () { keep(); if (o.mode === 'pick') pickList(); count(); }; });
+      P.$$('[data-pwho]', mb).forEach(function (b) { b.onclick = function () { keep(); o.mode = b.dataset.pwho; try { if (!opt.learners) localStorage.setItem('pearl_omr_who', o.mode); } catch (e) { } paint(); }; });
+      var sa = P.$('[data-sall]', mb); if (sa) sa.onclick = function () { secs.forEach(function (x) { o.secs[x] = true; }); keep(); paint(); };
+      var sn = P.$('[data-snone]', mb); if (sn) sn.onclick = function () { secs.forEach(function (x) { o.secs[x] = false; }); keep(); paint(); };
+      if (o.mode === 'pick') {
+        P.$('#pq', mb).oninput = function (e) { o.q = e.target.value; pickList(); };
+        P.$('[data-pkall]', mb).onclick = function () { shown().forEach(function (s) { o.pick[s.lrn] = true; }); pickList(); count(); };
+        P.$('[data-pknone]', mb).onclick = function () { o.pick = {}; pickList(); count(); };
+        pickList();
+      }
       count();
+    };
+    var shown = function () { var q = o.q.trim().toLowerCase(); return P.sortBy(base(), function (s) { return s.section + P.name(s); }).filter(function (s) { return !q || P.name(s).toLowerCase().indexOf(q) >= 0 || String(s.lrn).indexOf(q) >= 0; }); };
+    var pickList = function () {
+      var box = P.$('#pklist', mb); if (!box) return;
+      var L = shown();
+      box.innerHTML = L.length ? L.map(function (s) { return '<label class="check small"><input type="checkbox" data-pk="' + esc(s.lrn) + '" ' + (o.pick[s.lrn] ? 'checked' : '') + '> ' + esc(P.name(s)) + ' <span class="tiny muted">' + esc(s.section) + (s.device ? '' : ' · no phone') + (notYet(s) ? '' : (o.what === 'test' ? ' · already took it' : ' · already done')) + '</span></label>'; }).join('') : '<p class="small muted">No learners match.</p>';
+      P.$$('[data-pk]', box).forEach(function (el) { el.onchange = function () { if (el.checked) o.pick[el.dataset.pk] = true; else delete o.pick[el.dataset.pk]; count(); }; });
     };
     var keep = function () {
       var g = function (id) { return P.$(id, mb); };
       if (g('#paid')) o.aid = g('#paid').value;
       if (g('#plv')) { o.level = g('#plv').value; o.from = Math.max(1, Number(g('#pfrom').value) || 1); o.to = Math.max(o.from, Number(g('#pto').value) || o.from); o.hand = g('#phand').checked; }
-      o.noPhone = g('#pnoph').checked;
     };
     var count = function () { var n = who().length; P.$('#pcnt', m).innerHTML = '<b>' + n + '</b> learner' + (n === 1 ? '' : 's'); return n; };
     paint();
     P.$('#pgo', m).onclick = function () {
       keep(); var list = P.sortBy(who(), function (s) { return s.section + P.name(s); });
-      if (!list.length) return P.toast('No learners match. Untick “without a registered phone” or choose other sections.');
+      if (!list.length) return P.toast(o.mode === 'pick' ? 'Tick at least one learner.' : 'No learners match. Choose “Everyone” or other sections.');
       var pages;
       if (o.what === 'test') { var A = P.state.assessments.find(function (a) { return a.id === o.aid; }); if (!A) return P.toast('Choose a test.'); if (!O.testItems(A).length) return P.toast('This test has no multiple-choice items to scan. Written/oral items are scored by typing.'); pages = PP.testPages(A, list, o.per); }
       else {
