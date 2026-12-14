@@ -7,24 +7,36 @@
   var raw = function (lrn) { return P.state.students.find(function (s) { return Number(s.lrn) === Number(lrn) || s.lrn === String(lrn); }); };
 
   /* ---------- print ---------- */
-  PP.testPages = function (A, learners) {
-    var items = O.testItems(A), extras = O.testExtras(A);
+  var nOptsOf = function (items) { return Math.min(5, Math.max(2, Math.max.apply(null, [2].concat(items.map(function (it) { return (it.opts || []).filter(function (o) { return String(o || '').trim(); }).length; }))))); };
+  // per = sheets per A4 page: 1 (full page) · 2 · 4 (compact cards)
+  PP.testPages = function (A, learners, per) {
+    var items = O.testItems(A), extras = O.testExtras(A), nOpts = nOptsOf(items);
+    per = Number(per) || 1;
+    if (per > 1 && items.length > O.MAX_CARD) { P.toast('This test has ' + items.length + ' multiple-choice items — more than fit on a small card (' + O.MAX_CARD + '). Printing 1 per page.'); per = 1; }
+    var exNums = extras.map(function (it) { return P.assessmentItems(A).findIndex(function (x) { return x.id === it.id; }) + 1; });
+    if (per > 1) {
+      var lay2 = O.layout({ kind: 'test', n: items.length }, 2);
+      var ex2 = extras.length ? 'Written / oral items ' + exNums.join(', ') + ': answer on a separate paper.' : '';
+      return O.cardPages(learners.map(function (st) { return O.cardHtml({ st: st, title: A.title, sub: items.length + ' items', code: O.codeTest(A), lay: lay2, nOpts: nOpts, extras: ex2 }); }), per);
+    }
     if (items.length > O.MAX_ITEMS) P.toast('Only the first ' + O.MAX_ITEMS + ' multiple-choice items fit on one sheet.');
-    var nOpts = Math.min(5, Math.max(2, Math.max.apply(null, [2].concat(items.map(function (it) { return (it.opts || []).filter(function (o) { return String(o || '').trim(); }).length; })))));
     var lay = O.layout({ kind: 'test', n: Math.min(items.length, O.MAX_ITEMS) });
-    var ex = extras.length ? '<b>Written / oral parts (' + extras.length + '):</b> answer on a separate sheet of paper with your name. ' + extras.map(function (it) { return 'Item ' + (P.assessmentItems(A).indexOf(P.assessmentItems(A).find(function (x) { return x.id === it.id; })) + 1) + ' (' + (Number(it.pts) || 1) + ' pt)'; }).join(', ') + '.' : '';
+    var ex = extras.length ? '<b>Written / oral parts (' + extras.length + '):</b> answer on a separate sheet of paper with your name. ' + extras.map(function (it, k) { return 'Item ' + exNums[k] + ' (' + (Number(it.pts) || 1) + ' pt)'; }).join(', ') + '.' : '';
     return learners.map(function (st) { return O.pageHtml({ st: st, title: A.title, sub: items.length + ' multiple-choice items' + (A.timeMin ? ' · ' + A.timeMin + ' minutes' : ''), code: O.codeTest(A), lay: lay, nOpts: nOpts, extras: ex }); });
   };
-  PP.dailyPages = function (subj, level, from, to, learners) {
-    var pages = [];
+  PP.dailyPages = function (subj, level, from, to, learners, per) {
+    per = Number(per) || 1;
+    var pages = [], cards = [], step = per > 1 ? O.F[2].daysPer : 8, ttl = (P.hasFil() ? P.subjName(subj) + ' · ' : '') + level + ' daily quizzes';
     learners.forEach(function (st) {
-      for (var d = from; d <= to; d += 8) {
-        var n = Math.min(8, to - d + 1), lay = O.layout({ kind: 'daily', startDay: d, nDays: n });
+      for (var d = from; d <= to; d += step) {
+        var n = Math.min(step, to - d + 1);
+        if (per > 1) { cards.push(O.cardHtml({ st: st, title: ttl, sub: 'Days ' + d + '–' + (d + n - 1), code: O.codeDaily(subj, level, d, n), lay: O.layout({ kind: 'daily', startDay: d, nDays: n }, 2), nOpts: 4 })); continue; }
+        var lay = O.layout({ kind: 'daily', startDay: d, nDays: n });
         var ex = '<b>For the teacher:</b> ' + Array.from({ length: n }, function (_, k) { return 'Day ' + (d + k) + ' — writing ____/12 · read aloud ☐'; }).join(' &nbsp;·&nbsp; ');
-        pages.push(O.pageHtml({ st: st, title: (P.hasFil() ? P.subjName(subj) + ' · ' : '') + level + ' daily quizzes', sub: 'Days ' + d + '–' + (d + n - 1) + ' · 5 questions per day', code: O.codeDaily(subj, level, d, n), lay: lay, nOpts: 4, extras: ex }));
+        pages.push(O.pageHtml({ st: st, title: ttl, sub: 'Days ' + d + '–' + (d + n - 1) + ' · 5 questions per day', code: O.codeDaily(subj, level, d, n), lay: lay, nOpts: 4, extras: ex }));
       }
     });
-    return pages;
+    return per > 1 ? O.cardPages(cards, per) : pages;
   };
   PP.handouts = function (subj, level, from, to, grade) {
     return P.lessonsFor(level, subj, grade).filter(function (L) { return Number(L.day) >= from && Number(L.day) <= to; }).map(function (L) {
@@ -39,7 +51,8 @@
     opt = opt || {};
     var vis = (opt.learners || P.Paper.visible()).filter(function (s) { return s.active !== false; });
     var secs = P.sections().filter(function (x) { return vis.some(function (s) { return s.section === x; }); });
-    var o = { what: opt.A ? 'test' : 'daily', aid: opt.A ? opt.A.id : '', subj: P.subjNow(), level: 'Beginner', from: Math.max(1, P.releasedDay() - 4), to: Math.max(1, P.releasedDay()), hand: true, noPhone: !opt.learners, secs: {} };
+    var perSaved = 4; try { perSaved = Number(localStorage.getItem('pearl_omr_per')) || 4; } catch (e) { }
+    var o = { per: perSaved, what: opt.A ? 'test' : 'daily', aid: opt.A ? opt.A.id : '', subj: P.subjNow(), level: 'Beginner', from: Math.max(1, P.releasedDay() - 4), to: Math.max(1, P.releasedDay()), hand: true, noPhone: !opt.learners, secs: {} };
     (opt.secs || secs).forEach(function (x) { o.secs[x] = true; });
     var m = P.modal('🖨 Paper answer sheets', '', { wide: true, foot: '<span class="small muted grow" id="pcnt"></span><button class="btn ghost" data-x>Cancel</button><button class="btn" id="pgo">Make the sheets</button>' });
     var mb = P.$('.mb', m);
@@ -56,13 +69,15 @@
       var tests = P.state.assessments.filter(function (A) { return P.subjOf(A) === o.subj; });
       mb.innerHTML = '<p class="small" style="margin-top:0">For learners without a phone: print a personal answer sheet (with their name and an ID code), let them shade the answers, then tap <b>📷 Scan sheets</b> to record the scores. Print on <b>A4 at 100%</b>.</p>' +
         (P.hasFil() ? '<div class="field"><label class="f">Program</label><div class="subj-seg sm">' + P.subjects().map(function (k) { return '<button type="button" data-ps="' + k + '" class="' + (o.subj === k ? 'on' : '') + '">' + esc(P.subjName(k)) + '</button>'; }).join('') + '</div></div>' : '') +
+        '<div class="field"><label class="f">Answer sheets per A4 page</label><div class="seg">' + [[4, '4 per page (saves the most paper)'], [2, '2 per page (bigger bubbles)'], [1, '1 per page']].map(function (x) { return '<button type="button" data-pper="' + x[0] + '" class="' + (o.per === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div><p class="tiny muted" style="margin:4px 0 0">2 and 4 per page are small cards: cut along the dashed lines. Small cards fit up to ' + O.MAX_CARD + ' multiple-choice items or ' + O.F[2].daysPer + ' days of quizzes.</p></div>' +
         '<div class="seg" style="margin-bottom:10px"><button data-pw="test" class="' + (o.what === 'test' ? 'on' : '') + '">A test</button><button data-pw="daily" class="' + (o.what === 'daily' ? 'on' : '') + '">Daily lesson quizzes</button></div>' +
         (o.what === 'test' ? '<div class="field"><label class="f">Test</label><select class="in" id="paid"><option value="">— choose —</option>' + tests.map(function (A) { return '<option value="' + esc(A.id) + '" ' + (o.aid === A.id ? 'selected' : '') + '>' + esc(A.title) + '</option>'; }).join('') + '</select></div>'
           : '<div class="grid g3"><div class="field"><label class="f">Level</label><select class="in" id="plv">' + P.LEVELS.map(function (l) { return '<option ' + (o.level === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div><div class="field"><label class="f">From day</label><input class="in" type="number" min="1" id="pfrom" value="' + o.from + '"></div><div class="field"><label class="f">To day</label><input class="in" type="number" min="1" id="pto" value="' + o.to + '"></div></div>' +
-            '<label class="check small"><input type="checkbox" id="phand" ' + (o.hand ? 'checked' : '') + '> Also print the lessons (reading, words, quiz questions, writing task) as handouts</label><p class="tiny muted" style="margin:2px 0 8px">Up to 8 days fit on one answer sheet.</p>') +
+            '<label class="check small"><input type="checkbox" id="phand" ' + (o.hand ? 'checked' : '') + '> Also print the lessons (reading, words, quiz questions, writing task) as handouts</label><p class="tiny muted" style="margin:2px 0 8px">Up to 8 days fit on a full-page sheet, ' + O.F[2].daysPer + ' on a small card.</p>') +
         (opt.learners ? '<p class="small"><b>' + vis.length + '</b> selected learner(s).</p>' : '<div class="field"><label class="f">Sections</label><div class="pick-list cols">' + secs.map(function (x) { return '<label class="check small"><input type="checkbox" data-psec="' + esc(x) + '" ' + (o.secs[x] ? 'checked' : '') + '> ' + esc(x) + '</label>'; }).join('') + '</div></div>') +
         '<label class="check small"><input type="checkbox" id="pnoph" ' + (o.noPhone ? 'checked' : '') + '> Only learners <b>without a registered phone</b></label>';
       P.$$('[data-ps]', mb).forEach(function (b) { b.onclick = function () { keep(); o.subj = b.dataset.ps; o.aid = ''; paint(); }; });
+      P.$$('[data-pper]', mb).forEach(function (b) { b.onclick = function () { keep(); o.per = Number(b.dataset.pper); try { localStorage.setItem('pearl_omr_per', o.per); } catch (e) { } paint(); }; });
       P.$$('[data-pw]', mb).forEach(function (b) { b.onclick = function () { keep(); o.what = b.dataset.pw; paint(); }; });
       P.$$('[data-psec]', mb).forEach(function (el) { el.onchange = function () { o.secs[el.dataset.psec] = el.checked; count(); }; });
       P.$$('#paid, #plv, #pfrom, #pto, #phand, #pnoph', mb).forEach(function (el) { el.onchange = function () { keep(); count(); }; });
@@ -80,10 +95,10 @@
       keep(); var list = P.sortBy(who(), function (s) { return s.section + P.name(s); });
       if (!list.length) return P.toast('No learners match. Untick “without a registered phone” or choose other sections.');
       var pages;
-      if (o.what === 'test') { var A = P.state.assessments.find(function (a) { return a.id === o.aid; }); if (!A) return P.toast('Choose a test.'); if (!O.testItems(A).length) return P.toast('This test has no multiple-choice items to scan. Written/oral items are scored by typing.'); pages = PP.testPages(A, list); }
+      if (o.what === 'test') { var A = P.state.assessments.find(function (a) { return a.id === o.aid; }); if (!A) return P.toast('Choose a test.'); if (!O.testItems(A).length) return P.toast('This test has no multiple-choice items to scan. Written/oral items are scored by typing.'); pages = PP.testPages(A, list, o.per); }
       else {
         if (!P.lessonsFor(o.level, o.subj).some(function (L) { return Number(L.day) >= o.from && Number(L.day) <= o.to; })) return P.toast('There are no ' + o.level + ' lessons for those days.');
-        pages = PP.dailyPages(o.subj, o.level, o.from, o.to, list);
+        pages = PP.dailyPages(o.subj, o.level, o.from, o.to, list, o.per);
         if (o.hand) pages = PP.handouts(o.subj, o.level, o.from, o.to).concat(pages);
       }
       m.close(); O.print(pages, o.what === 'test' ? 'Answer sheets' : 'Daily quiz sheets');
@@ -91,41 +106,128 @@
   };
 
   /* ---------- scan ---------- */
-  var specFor = function (dec) {
+  var specFor = function (dec, F) {
     var st = raw(dec.lrn); if (!st) return { error: 'Learner with LRN ' + dec.lrn + ' is not in the learner list.' };
-    var c = O.parseCode(dec.code);
+    var c = O.parseCode(dec.code), fmt = (F && F.id) || 1;
     if (c.kind === 'test') {
       if (!c.A) return { error: 'The test on this sheet was not found (it may have been deleted).' };
-      var items = O.testItems(c.A).slice(0, O.MAX_ITEMS);
-      var nOpts = Math.min(5, Math.max(2, Math.max.apply(null, [2].concat(items.map(function (it) { return (it.opts || []).filter(function (o) { return String(o || '').trim(); }).length; })))));
-      return { kind: 'test', st: st, A: c.A, items: items, nOpts: nOpts, lay: O.layout({ kind: 'test', n: items.length }) };
+      var items = O.testItems(c.A).slice(0, fmt === 2 ? O.MAX_CARD : O.MAX_ITEMS);
+      return { kind: 'test', st: st, A: c.A, items: items, nOpts: nOptsOf(items), lay: O.layout({ kind: 'test', n: items.length }, fmt), fmt: fmt };
     }
     var lessons = O.dailyLessons(st, c.subj, c.level, c.startDay, c.nDays);
-    return { kind: 'daily', st: st, c: c, lessons: lessons, nOpts: 4, lay: O.layout({ kind: 'daily', startDay: c.startDay, nDays: c.nDays }) };
+    return { kind: 'daily', st: st, c: c, lessons: lessons, nOpts: 4, lay: O.layout({ kind: 'daily', startDay: c.startDay, nDays: c.nDays }, fmt), fmt: fmt };
   };
+  PP.specFor = specFor;
   PP.scanDialog = function () {
-    var m = P.modal('📷 Scan paper answer sheets', '<p class="small" style="margin-top:0">Take a photo of each answer sheet from straight above (whole sheet in the picture, good light), or choose photos / scanned images (JPG or PNG). Each sheet finds its learner by itself from the ID code.</p>' +
-      '<div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn">📷 Take a photo<input type="file" accept="image/*" capture="environment" hidden data-cam></label><label class="btn soft">🖼 Choose photos or scans<input type="file" accept="image/*" multiple hidden data-files></label><span class="grow"></span><button class="btn ok" id="saveall" disabled>Save all checked sheets</button></div>' +
+    var m = P.modal('📷 Scan paper answer sheets', '<p class="small" style="margin-top:0"><b>🎥 Live scan</b> is the fastest: hold each answer card under the camera — it reads by itself and beeps, then show the next one. You can also take photos, or choose photos / scanner images (JPG or PNG). A page with 2 or 4 cards is read all at once. Each card finds its learner by itself from the ID code.</p>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-live>🎥 Live scan</button><label class="btn soft">📷 Take a photo<input type="file" accept="image/*" capture="environment" hidden data-cam></label><label class="btn soft">🖼 Choose photos or scans<input type="file" accept="image/*" multiple hidden data-files></label><span class="grow"></span><button class="btn ok" id="saveall" disabled>Save all checked sheets</button></div>' +
       '<div id="scans" style="margin-top:12px"></div>', { wide: true, sticky: true });
-    var list = P.$('#scans', m), cards = [];
+    var list = P.$('#scans', m), cards = [], keys = {};
+    var addRes = function (res, fname, box) {
+      var k = res.lrn + ':' + res.code;
+      if (res.ok && keys[k]) { if (box) box.remove(); P.toast('Already scanned: ' + P.name(res.spec.st) + ' — skipped'); return; }
+      if (!box) { box = document.createElement('div'); box.className = 'card scan-card'; list.prepend(box); }
+      var c = card(box, res, fname); if (c) { cards.push(c); keys[k] = c; } refresh();
+    };
     var run = function (files) {
       Array.from(files || []).reduce(function (pr, f) {
         return pr.then(function () {
           var box = document.createElement('div'); box.className = 'card scan-card'; box.innerHTML = '<div class="small muted">Reading ' + esc(f.name || 'photo') + '…</div>'; list.prepend(box);
-          return O.loadImage(f).then(function (img) { return new Promise(function (r) { setTimeout(function () { r(O.read(img, specFor)); }, 30); }); })
-            .then(function (res) { var c = card(box, res, f.name); if (c) cards.push(c); refresh(); })
+          return O.loadImage(f).then(function (img) { return new Promise(function (r) { setTimeout(function () { r(O.readAll(img, specFor)); }, 30); }); })
+            .then(function (all) {
+              var ok = all.filter(function (r) { return r.ok; });
+              if (!ok.length) { var r0 = all.filter(function (r) { return !r.ok; })[0]; card(box, r0 || { ok: false, error: all.cands < 4 ? 'The black corner squares were not found. Take the photo from straight above, with the whole sheet or card inside the picture and good light.' : 'The ID code could not be read. Make sure the strip of small black boxes is clear and try another photo.' }, f.name); return; }
+              ok.forEach(function (r, i) { addRes(r, f.name + (ok.length > 1 ? ' · card ' + (i + 1) : ''), i === 0 ? box : null); });
+              all.filter(function (r) { return !r.ok; }).forEach(function (r) { var b2 = document.createElement('div'); b2.className = 'card scan-card'; list.prepend(b2); card(b2, r, f.name); });
+            })
             .catch(function (e) { box.innerHTML = '<b style="color:var(--bad)">' + esc(f.name || 'Photo') + ':</b> ' + esc(e.message); });
         });
       }, Promise.resolve());
     };
     P.$('[data-cam]', m).onchange = function (e) { run(e.target.files); e.target.value = ''; };
     P.$('[data-files]', m).onchange = function (e) { run(e.target.files); e.target.value = ''; };
+    P.$('[data-live]', m).onclick = function () { PP.live({ has: function (k) { return !!keys[k]; }, onCapture: function (r) { addRes(r, 'Live scan'); } }); };
     var refresh = function () { var n = cards.filter(function (c) { return !c.saved; }).length; var b = P.$('#saveall', m); b.disabled = !n; b.textContent = n ? 'Save all checked sheets (' + n + ')' : 'All saved'; };
     P.$('#saveall', m).onclick = function (e) {
       P.busy(e.target, true);
       cards.filter(function (c) { return !c.saved; }).reduce(function (pr, c) { return pr.then(function () { return c.save().catch(function () { }); }); }, Promise.resolve())
         .then(function () { P.busy(e.target, false); refresh(); P.loadDash(true); });
     };
+    return m;
+  };
+
+  /* ---------- v1.9 live scan: the camera stays on and reads each card by itself (like ZipGrade) ---------- */
+  var actx = null;
+  function beep(ok) {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      var o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
+      o.frequency.value = ok ? 1046 : 330; g.gain.setValueAtTime(0.25, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + (ok ? 0.18 : 0.35));
+      o.start(); o.stop(actx.currentTime + (ok ? 0.2 : 0.36));
+    } catch (e) { }
+    try { if (navigator.vibrate) navigator.vibrate(ok ? 60 : [40, 60, 40]); } catch (e) { }
+  }
+  function scoreLine(r) {
+    var sp = r.spec, picks = O.pick(r.marks);
+    if (sp.kind === 'test') { var sc = 0, t = 0; sp.items.forEach(function (it, i) { var pts = Number(it.pts) || 1; t += pts; if (picks[i].a && picks[i].a === it.ans) sc += pts; }); return sc + '/' + t; }
+    return 'Days ' + sp.c.startDay + '–' + (sp.c.startDay + sp.c.nDays - 1);
+  }
+  PP.live = function (opt) {
+    opt = opt || {};
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return P.toast('Live scan needs a camera and a secure (https) page. Use “Take a photo” instead.', 'bad');
+    var ov = document.createElement('div'); ov.className = 'lv-ov';
+    ov.innerHTML = '<div class="lv-top"><b class="grow">🎥 Live scan</b><span class="lv-count" id="lvn">0</span><button class="btn sm soft hide" id="lvt">🔦 Light</button><button class="btn sm gold" id="lvd">Done</button></div>' +
+      '<div class="lv-stage"><video playsinline muted autoplay></video><div class="lv-guide"></div><canvas></canvas><div class="lv-flash"></div><div class="lv-msg">Starting the camera…</div></div><div class="lv-list" id="lvl"><div class="muted">Hold one answer card at a time under the camera, flat and in good light, with its 4 black squares inside the picture.</div></div>';
+    document.body.appendChild(ov);
+    var video = P.$('video', ov), cv = P.$('canvas', ov), msg = P.$('.lv-msg', ov), flash = P.$('.lv-flash', ov), lst = P.$('#lvl', ov);
+    var stream = null, timer = null, stopped = false, pend = {}, done = {}, n = 0, lastMsgAt = 0, torch = false;
+    var say = function (t, cls, hold) { if (!hold && Date.now() < lastMsgAt) return; msg.className = 'lv-msg' + (cls ? ' ' + cls : ''); msg.textContent = t; if (hold) lastMsgAt = Date.now() + hold; };
+    var stop = function () { stopped = true; clearTimeout(timer); if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); ov.remove(); if (opt.onDone) opt.onDone(n); };
+    P.$('#lvd', ov).onclick = stop;
+    var draw = function (all, G) {
+      var cx = cv.getContext('2d'), W = cv.clientWidth, Hh = cv.clientHeight; cv.width = W; cv.height = Hh; cx.clearRect(0, 0, W, Hh);
+      var vw = G.w, vh = G.h, sc = Math.min(W / vw, Hh / vh), ox = (W - vw * sc) / 2, oy = (Hh - vh * sc) / 2;
+      all.forEach(function (r) {
+        cx.beginPath(); r.quad.forEach(function (p, i) { var x = ox + p.x * sc, y = oy + p.y * sc; if (i) cx.lineTo(x, y); else cx.moveTo(x, y); }); cx.closePath();
+        cx.lineWidth = 5; cx.strokeStyle = !r.ok ? '#EF4444' : done[r.lrn + ':' + r.code] ? '#F59E0B' : '#22C55E'; cx.stroke();
+      });
+    };
+    var tick = function () {
+      if (stopped) return;
+      if (video.readyState >= 2 && video.videoWidth) {
+        var G = O.gray(video, 1100), all = O.readAll(G, specFor, { noOverlay: true });
+        draw(all, G);
+        var ok = all.filter(function (r) { return r.ok; });
+        if (!all.length) say('Point the camera at one answer card — keep all 4 black squares inside.');
+        all.filter(function (r) { return !r.ok; }).forEach(function (r) { say(r.error, 'bad', 2500); });
+        ok.forEach(function (r) {
+          var k = r.lrn + ':' + r.code, sig = O.pick(r.marks).map(function (x) { return x.a || (x.why === 'multiple' ? '?' : '-'); }).join('');
+          if (done[k] || (opt.has && opt.has(k))) { done[k] = done[k] || 1; say('Already scanned: ' + P.name(r.spec.st) + ' · show the next card', 'dup', 1500); return; }
+          if (pend[k] !== sig) { pend[k] = sig; say('Hold still…'); return; } // the same reading twice in a row = steady
+          done[k] = 1; n++; P.$('#lvn', ov).textContent = n;
+          r.overlay = O.overlay(G, r, true);
+          beep(true); flash.classList.add('on'); setTimeout(function () { flash.classList.remove('on'); }, 60);
+          var line = scoreLine(r);
+          say('✓ ' + P.name(r.spec.st) + ' · ' + line, 'ok', 1800);
+          if (n === 1) lst.innerHTML = '';
+          lst.insertAdjacentHTML('afterbegin', '<div><span>✓</span><b>' + esc(P.name(r.spec.st)) + '</b><span>' + esc(r.spec.st.section || '') + '</span><span>' + esc(line) + '</span></div>');
+          if (opt.onCapture) opt.onCapture(r);
+        });
+      }
+      timer = setTimeout(tick, 180);
+    };
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(function (s) {
+      if (stopped) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+      stream = s; video.srcObject = s; video.play().catch(function () { });
+      var tr = s.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+      if (caps.torch) { var tb = P.$('#lvt', ov); tb.classList.remove('hide'); tb.onclick = function () { torch = !torch; tr.applyConstraints({ advanced: [{ torch: torch }] }).catch(function () { }); tb.classList.toggle('on', torch); }; }
+      if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () { });
+      say('Point the camera at one answer card — keep all 4 black squares inside.');
+      tick();
+    }).catch(function (e) {
+      say('The camera could not start (' + (e.name === 'NotAllowedError' ? 'permission was not given' : e.message || e.name) + '). Allow the camera for this app, or use “Take a photo”.', 'bad', 60000);
+    });
+    return { stop: stop };
   };
   function card(box, res, fname) {
     if (!res.ok) { box.innerHTML = '<b style="color:var(--bad)">' + esc(fname || 'Photo') + ':</b> ' + esc(res.error); return null; }

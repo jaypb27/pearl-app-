@@ -498,3 +498,35 @@ body.exam-mode input,body.exam-mode textarea{-webkit-user-select:text;user-selec
 .enc-tbl td{vertical-align:middle}
 .enc-tbl tr.enc-bad td{background:#FDECEC}
 .enc-tbl .enc-in:focus{outline:3px solid #E58FB8;outline-offset:1px}
+
+/* v1.9 compact answer cards (2 or 4 per A4 page) */
+.omr-page.oc-land{width:297mm;height:210mm;page:land;display:block;min-height:0}
+.oc-slot{position:absolute;overflow:hidden}
+.omr-page.four .oc-slot{width:105mm;height:148.5mm}.omr-page.four .s1{left:105mm}.omr-page.four .s2{top:148.5mm}.omr-page.four .s3{left:105mm;top:148.5mm}
+.omr-page.two .oc-slot{width:148.5mm;height:210mm}.omr-page.two .s1{left:148.5mm}.omr-page.two .omr-card{transform:scale(1.41421);transform-origin:0 0}
+.oc-cut{position:absolute;border:0 dashed #C9C9C9}.oc-cut.v{left:50%;top:0;bottom:0;border-left-width:.2mm}.oc-cut.h{top:50%;left:0;right:0;border-top-width:.2mm}
+.omr-card{position:relative;width:105mm;height:148.5mm;background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.oc-head{position:absolute;left:14mm;right:14mm;top:4mm;text-align:center;line-height:1.15}
+.oc-sch{font-size:5.5pt;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc-title{font-size:7pt;font-weight:800;max-height:2.35em;overflow:hidden;margin-top:.4mm}
+.oc-who{font-size:8.5pt;margin-top:.7mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc-lrn{font-size:5.5pt;color:#333;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.omr-bit.oc-bit{width:3.6mm;height:3.6mm;border-width:.18mm}
+.oc-inst{position:absolute;left:8mm;right:8mm;font-size:5.2pt;text-align:center;color:#333}
+.oc-num{position:absolute;width:5mm;text-align:right;font-size:6.5pt;font-weight:700;line-height:3.6mm;transform:translateX(-1.4mm)}
+.omr-bub.oc-bub{width:3.8mm;height:3.8mm;font-size:4.4pt;line-height:3.3mm;border-width:.25mm}
+.oc-dayhd{position:absolute;font-size:6pt;font-weight:800;color:#8E1A58}
+.oc-extra{position:absolute;left:14mm;right:14mm;top:135.5mm;font-size:5pt;color:#333;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* v1.9 live scanner */
+.lv-ov{position:fixed;inset:0;z-index:2000;background:#000;color:#fff;display:flex;flex-direction:column}
+.lv-top{display:flex;align-items:center;gap:8px;padding:10px 12px;background:rgba(0,0,0,.75)}
+.lv-stage{position:relative;flex:1;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.lv-stage video{width:100%;height:100%;object-fit:contain}
+.lv-stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.lv-guide{position:absolute;border:3px dashed rgba(255,255,255,.55);border-radius:14px;aspect-ratio:105/148.5;height:78%;max-width:88%;pointer-events:none}
+.lv-msg{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(0,0,0,.72);padding:10px 16px;border-radius:999px;font-weight:700;text-align:center;max-width:92%;font-size:.95rem}
+.lv-msg.ok{background:#15803D}.lv-msg.dup{background:#B45309}.lv-msg.bad{background:#B3261E}
+.lv-flash{position:absolute;inset:0;background:rgba(34,197,94,.35);opacity:0;transition:opacity .25s;pointer-events:none}.lv-flash.on{opacity:1;transition:none}
+.lv-list{max-height:24vh;overflow:auto;background:#111;padding:6px 12px;font-size:.85rem}
+.lv-list div{padding:4px 0;border-bottom:1px solid #222;display:flex;gap:8px}.lv-list b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-count{background:#16A34A;color:#fff;border-radius:999px;padding:2px 10px;font-weight:800}

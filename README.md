@@ -341,6 +341,12 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.9.0 — Answer cards 2 or 4 per page · Live scan
+- **Sheets per A4 page:** in 🖨 Paper sheets choose **4 per page** (saves the most paper), **2 per page** (bigger bubbles, landscape) or **1 per page** (the original sheet). Cut along the dashed lines. Small cards fit up to 51 multiple-choice items or 6 days of quizzes; a longer test prints 1 per page. Print on A4 at 100%.
+- **🎥 Live scan (like ZipGrade):** in 📷 Scan, tap **Live scan**. The camera stays on; hold each card under it — it reads by itself when the card is steady, beeps, shows the name and score, and is ready for the next card. A card already scanned is skipped. A 🔦 light button appears on phones that have one. Tap **Done** to review, then **Save all**.
+- **Photos and scanner images** of a page with 2 or 4 cards read every card at once.
+- Sheets printed before (1 per page) still scan the same way.
+
 ### v1.8.3 — Automatic notices to learners
 - The learner app now tells learners by itself, with a pop-up, the 🔔 Messages list (marked *automatic*, with a **Take the test** / **Answer the survey** button), and a phone notification if they turned notifications on:
   - a **new test** is coming (with its opening time);
@@ -448,4 +454,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.8.3 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.9.0 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
