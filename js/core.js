@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.8.1';
+  P.VERSION = '1.8.2';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -513,6 +513,19 @@
 
   /* ---------------- scoring helpers for teachers ---------------- */
   P.assessmentItems = function (A) { var out = []; (A.sections || []).forEach(function (s, si) { (s.items || []).forEach(function (it) { out.push(Object.assign({ section: si }, it)); }); }); return out; };
+  /* v1.8.2: a releveling exam's from/to levels, even if the exam was saved without them (the default choice was never saved) */
+  P.relevelFrom = function (A) {
+    if (!A) return ''; if (A.fromLevel && P.LEVELS.indexOf(A.fromLevel) >= 0) return A.fromLevel;
+    var lv = (A.levels || []).filter(function (l) { return P.LEVELS.indexOf(l) >= 0; });
+    if (lv.length === 1) return lv[0];
+    var t = P.LEVELS.indexOf(A.toLevel); if (t > 0) return P.LEVELS[t - 1];
+    var m = String(A.title || '').match(new RegExp(P.LEVELS.join('|'), 'i')); if (m) return P.LEVELS.find(function (l) { return l.toLowerCase() === m[0].toLowerCase(); });
+    return P.LEVELS[0];
+  };
+  P.relevelTo = function (A) {
+    if (!A) return ''; if (A.toLevel && P.LEVELS.indexOf(A.toLevel) >= 0) return A.toLevel;
+    var f = P.LEVELS.indexOf(P.relevelFrom(A)); return P.LEVELS[Math.min(P.LEVELS.length - 1, f + 1)];
+  };
   P.resultPct = function (r, A) {
     if (/score-only/.test(r.flags || '')) { var t0 = Number(r.autoTotal) || 0, s0 = Number(r.autoScore) || 0; return { score: s0, total: t0, pct: t0 ? Math.round(s0 / t0 * 100) : 0, pendingManual: false, scoreOnly: true }; } // v1.8.1
     var items = A ? P.assessmentItems(A) : [];

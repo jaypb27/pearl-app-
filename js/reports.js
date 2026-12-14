@@ -152,7 +152,7 @@
   /* v1.7: releveling exam results — who moves up, who stays, who has not taken it */
   R.relevelResults = function (o) {
     var A = o.A, rr = o.rr, st = o.stats, pass = Number(A.passPct) || 75;
-    var to = A.toLevel || 'the next level', from = A.fromLevel || '';
+    var to = P.relevelTo(A), from = P.relevelFrom(A);
     var LBL = { moved: 'Moved to ' + to, toMove: 'Passed — to be moved', restarted: 'Retained · restarted Day 1', below: 'Did not pass', pending: 'Not yet checked' };
     var bySec = {};
     var add = function (sec, k) { var b = bySec[sec] = bySec[sec] || { eligible: 0, took: 0, passed: 0, up: 0, below: 0, pending: 0, notYet: 0 }; b[k]++; };

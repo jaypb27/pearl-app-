@@ -8,7 +8,7 @@
  * Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone
  */
 
-var APP_VERSION = '1.8.1';
+var APP_VERSION = '1.8.2';
 var CHUNK = 45000; // safe size per cell (Sheets limit is 50,000 chars)
 
 var SHEETS = {
@@ -502,6 +502,15 @@ function submitPaper_(req, user) {
   return { ok: true, saved: out.filter(function (x) { return x.ok && !x.duplicate; }).length, duplicates: out.filter(function (x) { return x.duplicate; }).length };
 }
 /* v1.8.1: many learners' paper answers typed by the teacher, saved in one call */
+function relevelFrom_(A) { // v1.8.2: same rule as the app when the exam was saved without its levels
+  var L = ['Beginner', 'Intermediate', 'Advanced'];
+  if (A.fromLevel) return A.fromLevel;
+  var lv = (A.levels || []).filter(function (l) { return L.indexOf(l) >= 0; }); if (lv.length === 1) return lv[0];
+  var t = L.indexOf(A.toLevel); if (t > 0) return L[t - 1];
+  var m = String(A.title || '').match(/beginner|intermediate|advanced/i); if (m) return m[0].charAt(0).toUpperCase() + m[0].slice(1).toLowerCase();
+  return L[0];
+}
+function relevelTo_(A) { var L = ['Beginner', 'Intermediate', 'Advanced']; return A.toLevel || L[Math.min(2, L.indexOf(relevelFrom_(A)) + 1)]; }
 function submitPaperMany_(req, user) {
   var saved = 0, dup = 0, errors = [];
   (req.items || []).forEach(function (it) {
@@ -565,9 +574,9 @@ function allowRetest_(req, user) {
       var g = parseJson_(r[19], {}); g[A.id] = { at: at, until: until, by: user.name, reason: reason }; r[19] = JSON.stringify(g); r[11] = at;
       // a releveling pass that already moved the learner up is undone, so the retest decides again
       var LV = A.subject === 'fil' ? 20 : 7;
-      if (A.type === 'releveling' && req.revert && A.fromLevel && A.toLevel && r[LV] === A.toLevel) {
-        append_('LevelHistory', [at, l, fullName_({ last: r[1], first: r[2], middle: r[3] }), r[LV], A.fromLevel, 'Retest of ' + A.title + ' allowed — back to ' + A.fromLevel + ' until the retest', user.name, A.subject === 'fil' ? 'fil' : 'en']);
-        r[LV] = A.fromLevel; r[10] = at; reverted++;
+      if (A.type === 'releveling' && req.revert && r[LV] === relevelTo_(A)) {
+        append_('LevelHistory', [at, l, fullName_({ last: r[1], first: r[2], middle: r[3] }), r[LV], relevelFrom_(A), 'Retest of ' + A.title + ' allowed — back to ' + relevelFrom_(A) + ' until the retest', user.name, A.subject === 'fil' ? 'fil' : 'en']);
+        r[LV] = relevelFrom_(A); r[10] = at; reverted++;
       }
       done.push(l);
     });

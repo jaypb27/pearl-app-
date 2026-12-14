@@ -736,7 +736,7 @@
     h += list.length ? '<div class="grid g2">' + list.map(function (A) {
       var n = (cnt[A.id] || []).length, items = P.assessmentItems(A);
       return '<div class="card"><div class="row between"><span class="row" style="gap:6px">' + P.subjChip(A) + '<span class="chip gray">' + esc(TYPE_LBL[A.type] || A.type) + '</span></span><label class="check small"><input type="checkbox" data-open="' + esc(A.id) + '" ' + (A.open ? 'checked' : '') + '> Open to learners</label></div><h3 style="margin:8px 0 4px">' + esc(A.title) + '</h3>' +
-        '<div class="small muted">' + items.length + ' items · ' + P.sum(items.map(function (i) { return Number(i.pts) || 1; })) + ' pts · For: ' + esc(P.audienceText(A)) + (A.type === 'releveling' ? ' · ' + esc(A.fromLevel) + ' → ' + esc(A.toLevel) + ' at ' + (A.passPct || 75) + '%' : '') + '</div>' + windowLine(A) +
+        '<div class="small muted">' + items.length + ' items · ' + P.sum(items.map(function (i) { return Number(i.pts) || 1; })) + ' pts · For: ' + esc(P.audienceText(A)) + (A.type === 'releveling' ? ' · ' + esc(P.relevelFrom(A)) + ' → ' + esc(P.relevelTo(A)) + ' at ' + (A.passPct || 75) + '%' : '') + '</div>' + windowLine(A) +
         '<div class="row" style="margin-top:10px"><button class="btn sm" data-res="' + esc(A.id) + '">Results (' + n + ')</button><button class="btn soft sm" data-ed="' + esc(A.id) + '">Edit</button><button class="btn soft sm" data-dup="' + esc(A.id) + '">Duplicate</button><button class="btn ghost sm" data-del="' + esc(A.id) + '">Delete</button></div></div>';
     }).join('') + '</div>' : '<div class="empty"><div class="e">📝</div>No tests yet.</div>';
     root.innerHTML = h;
@@ -877,7 +877,7 @@
         '<div class="field"><label class="f">Grade level</label><div class="row">' + ['ALL'].concat(P.gradesOffered()).map(function (g) { return '<label class="check small"><input type="checkbox" data-gl="' + g + '" ' + ((A.grades || ['ALL']).indexOf(g) >= 0 ? 'checked' : '') + '> ' + (g === 'ALL' ? 'All grade levels' : esc(P.gradeName(g))) + '</label>'; }).join('') + '</div></div>' +
         '<div class="field"><label class="f">Reading level</label><div class="row">' + ['ALL'].concat(P.LEVELS).map(function (l) { return '<label class="check small"><input type="checkbox" data-lvl="' + l + '" ' + ((A.levels || []).indexOf(l) >= 0 ? 'checked' : '') + '> ' + (l === 'ALL' ? 'All levels' : esc(l)) + '</label>'; }).join('') + '</div><p class="tiny muted" style="margin:4px 0 0">Learners see this test only if both their grade and their reading level are ticked.</p></div>' +
         '<div class="grid g3"><div class="field"><label class="f">Passing %</label><input class="in" type="number" data-k="passPct" data-num value="' + esc(A.passPct || 75) + '"></div><div class="field"><label class="f">Time limit (minutes, 0 = none)</label><input class="in" type="number" data-k="timeMin" data-num value="' + esc(A.timeMin || 0) + '"></div>' +
-        (A.type === 'releveling' ? '<div class="field"><label class="f">Promote from → to</label><div class="row" style="flex-wrap:nowrap"><select class="in" data-k="fromLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.fromLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select><select class="in" data-k="toLevel">' + P.LEVELS.map(function (l) { return '<option ' + (A.toLevel === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div></div>' : '') + '</div>' +
+        (A.type === 'releveling' ? '<div class="field"><label class="f">Promote from → to</label><div class="row" style="flex-wrap:nowrap"><select class="in" data-k="fromLevel">' + P.LEVELS.map(function (l) { return '<option ' + (P.relevelFrom(A) === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select><select class="in" data-k="toLevel">' + P.LEVELS.map(function (l) { return '<option ' + (P.relevelTo(A) === l ? 'selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div></div>' : '') + '</div>' +
         '<label class="check small" style="margin:-4px 0 12px"><input type="checkbox" data-shuf ' + (A.shuffle !== false ? 'checked' : '') + '> <b>Mix the order</b> of questions and choices on each learner\'s phone (anti-cheating). Paper answer sheets keep the original order.</label>' +
         copyFromSelect(A) +
         '<div class="grid g2"><div class="field"><label class="f">Opens on (date & time, optional)</label><input class="in" type="datetime-local" data-win="opens" value="' + esc(isoToLocal(A.opensIso)) + '"></div><div class="field"><label class="f">Closes on (date & time, optional)</label><input class="in" type="datetime-local" data-win="closes" value="' + esc(isoToLocal(A.closesIso)) + '"></div></div>' +
@@ -954,6 +954,7 @@
       var badSec = Object.keys(A.secWin || {}).filter(function (k) { var w = A.secWin[k]; return w.opensIso && w.closesIso && w.closesIso <= w.opensIso; })[0];
       if (badSec) return P.toast('Section ' + badSec + ': the closing time must be after the opening time.');
       if (!A.secWinOn) A.secWin = {};
+      if (A.type === 'releveling') { A.fromLevel = P.relevelFrom(A); A.toLevel = P.relevelTo(A); if (A.fromLevel === A.toLevel) return P.toast('Promote from and to must be different levels.'); } // v1.8.2: save what the boxes show
       P.busy(e.target, true);
       P.api('saveAssessment', { assessment: A }).then(function () { return P.pull(); }).then(function () { m.close(); P.toast('Test saved ✓', 'ok'); body(); }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
@@ -981,7 +982,7 @@
     var pass = Number(A.passPct) || 75;
     var data = P.sortBy(rows.map(function (r) { var s = sm[r.lrn], rp = P.resultPct(r, A), d = det[r.id]; if (d && A.scoreSecs && A.scoreSecs.length) { rp = Object.assign({}, rp, { score: d.score, total: d.total, pct: d.pct, scorePending: d.pending > 0 }); } else rp.scorePending = rp.pendingManual; return { r: r, s: s, rp: rp, ip: P.interp(rp.pct), passed: rp.pct >= pass }; }), function (o) { return (o.s.section || '') + P.name(o.s); });
     var vis = visibleStudents().filter(function (s) { return s.active !== false && (!section || s.section === section) && (P.forLearner(A, s) || P.retestGrant(A, s)); });
-    if (A.type === 'releveling' && A.fromLevel) vis = vis.filter(function (s) { return s.level === A.fromLevel || P.retestGrant(A, s); });
+    if (A.type === 'releveling') vis = vis.filter(function (s) { return s.level === P.relevelFrom(A) || P.retestGrant(A, s); });
     var notYet = vis.filter(function (s) { return !rows.some(function (r) { return r.lrn === s.lrn; }); });
     return { data: data, notYet: notYet, pass: pass };
   }
@@ -992,7 +993,7 @@
     var st = { eligible: rr.data.length + rr.notYet.length, took: rr.data.length, passed: 0, moved: 0, toMove: 0, below: 0, restarted: 0, pending: 0, notYet: rr.notYet.length };
     rr.data.forEach(function (o) {
       if (o.rp.scorePending) { o.status = 'pending'; st.pending++; return; }
-      if (o.passed) { st.passed++; if (A.toLevel && li(o.s.level) >= li(A.toLevel)) { o.status = 'moved'; st.moved++; } else { o.status = 'toMove'; st.toMove++; } return; }
+      if (o.passed) { st.passed++; if (li(o.s.level) >= li(P.relevelTo(A))) { o.status = 'moved'; st.moved++; } else { o.status = 'toMove'; st.toMove++; } return; }
       st.below++;
       if (o.s.cycleAt && String(o.s.cycleAt) > String(o.r.completedAt)) { o.status = 'restarted'; st.restarted++; } else o.status = 'below';
     });
@@ -1008,7 +1009,7 @@
     var h = '<div class="row" style="margin-bottom:10px"><span class="chip gray">' + esc(TYPE_LBL[A.type]) + '</span><span class="small">' + data.length + ' submitted · ' + notYet.length + ' not yet · passing ' + pass + '%</span><span class="grow"></span>' +
       (A.type === 'releveling' ? '<button class="btn ok sm" id="promote">⬆ Apply results: promote passers, restart others from Day 1</button>' : '') +
       (A.type === 'pre' ? '<button class="btn ok sm" id="place">🎯 Apply level placement</button>' : '') + '<button class="btn soft sm" id="prt">🖨 Print</button>' + (P.state.viewSy ? '' : '<button class="btn soft sm" id="ppr">📄 Paper sheets</button><button class="btn soft sm" data-pscan>📷 Scan</button><button class="btn sm" id="enc">✍ Encode paper answers</button>') + '</div>' +
-      (RS ? '<div class="rl-stats">' + [['Eligible', RS.eligible, ''], ['Took the exam', RS.took, RS.tookPct + '%'], ['Passed', RS.passed, RS.passPct + '% of those checked'], ['Move up to ' + esc(A.toLevel || 'next level'), RS.moved + RS.toMove, RS.movedPct + '% of eligible' + (RS.toMove ? ' · ' + RS.toMove + ' not applied yet' : '')], ['Did not pass', RS.below, RS.restarted ? RS.restarted + ' restarted Day 1' : ''], ['Not taken', RS.notYet, RS.notYetPct + '%']].map(function (x) { return '<div><b>' + x[1] + '</b><span>' + x[0] + '</span><i>' + x[2] + '</i></div>'; }).join('') + '</div>' : '') +
+      (RS ? '<div class="rl-stats">' + [['Eligible', RS.eligible, ''], ['Took the exam', RS.took, RS.tookPct + '%'], ['Passed', RS.passed, RS.passPct + '% of those checked'], ['Move up to ' + esc(P.relevelTo(A)), RS.moved + RS.toMove, RS.movedPct + '% of eligible' + (RS.toMove ? ' · ' + RS.toMove + ' not applied yet' : '')], ['Did not pass', RS.below, RS.restarted ? RS.restarted + ' restarted Day 1' : ''], ['Not taken', RS.notYet, RS.notYetPct + '%']].map(function (x) { return '<div><b>' + x[1] + '</b><span>' + x[0] + '</span><i>' + x[2] + '</i></div>'; }).join('') + '</div>' : '') +
       '<div class="row" style="margin-bottom:10px">' + (RS ? '<button class="btn sm" id="rlr">🎓 Releveling report</button>' : '') + (data.length && !P.state.viewSy ? '<button class="btn sm soft" id="rtb">↺ Allow a retest…' + (flagged.length ? ' <span class="chip warn" style="margin-left:4px">' + flagged.length + ' left the app</span>' : '') + '</button>' : '') + (notYet.length && !P.state.viewSy ? '<button class="btn sm soft" id="rmd">✉ Remind those who have not taken it (' + notYet.length + ')</button>' : '') + '</div>' +
       '<div class="row" style="margin-bottom:10px"><button class="btn sm" id="ia" ' + (arows ? '' : 'disabled title="Needs internet"') + '>📊 Item analysis</button><button class="btn sm" id="skp" ' + (arows ? '' : 'disabled') + '>🧠 Reading skills profile</button><button class="btn sm" id="ivp" ' + (arows ? '' : 'disabled') + '>🩹 Intervention plan</button><span class="tiny muted">Percentage Score = correct ÷ ' + P.sum(P.scoreItems(A).map(function (i) { return Number(i.pts) || 1; })) + ' × 100 · Interpretation: ' + (P.interpCfg().mode === 'custom' ? 'customized' : 'PEARL standard') + '</span></div>';
     h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Learner</th><th>Section</th><th>Level</th><th class="c">Auto</th><th class="c">Score</th><th class="c">%</th><th>Comprehension level</th><th class="c">Status</th><th></th></tr></thead><tbody>' +
@@ -1024,14 +1025,14 @@
     });
     var pr = P.$('#promote', m);
     if (pr) pr.onclick = function () {
-      var inLevel = data.filter(function (o) { return o.s.level === A.fromLevel && !o.rp.pendingManual; });
+      var inLevel = data.filter(function (o) { return o.s.level === P.relevelFrom(A) && !o.rp.pendingManual; });
       var up = inLevel.filter(function (o) { return o.passed; });
       var again = inLevel.filter(function (o) { return !o.passed && !(o.s.cycleAt && String(o.s.cycleAt) > String(o.r.completedAt)); });
       var pend = data.filter(function (o) { return o.rp.pendingManual; }).length;
       if (!up.length && !again.length) return P.toast(pend ? 'Check the written/oral items first (' + pend + ' pending).' : 'Nothing to apply.');
-      P.confirm('<b>' + up.length + '</b> passed → move up to <b>' + esc(A.toLevel) + '</b>.<br><b>' + again.length + '</b> below ' + pass + '% → stay in <b>' + esc(A.fromLevel) + '</b> and <b>restart from Day 1</b>.' + (pend ? '<br><span class="small muted">' + pend + ' result(s) still need checking and are not included.</span>' : ''), 'Apply').then(function (ok) {
+      P.confirm('<b>' + up.length + '</b> passed → move up to <b>' + esc(P.relevelTo(A)) + '</b>.<br><b>' + again.length + '</b> below ' + pass + '% → stay in <b>' + esc(P.relevelFrom(A)) + '</b> and <b>restart from Day 1</b>.' + (pend ? '<br><span class="small muted">' + pend + ' result(s) still need checking and are not included.</span>' : ''), 'Apply').then(function (ok) {
         if (!ok) return;
-        var ch = up.map(function (o) { return { lrn: o.s.lrn, level: A.toLevel, reason: 'Passed ' + A.title + ' (' + o.rp.pct + '%)' }; })
+        var ch = up.map(function (o) { return { lrn: o.s.lrn, level: P.relevelTo(A), reason: 'Passed ' + A.title + ' (' + o.rp.pct + '%)' }; })
           .concat(again.map(function (o) { return { lrn: o.s.lrn, restart: true, reason: 'Did not pass ' + A.title + ' (' + o.rp.pct + '%) — retained' }; }));
         P.api('setLevels', { subject: P.subjNow(), changes: ch }).then(function (r) { return P.pull().then(function () { return r; }); }).then(function () { P.toast(up.length + ' promoted 🎉 · ' + again.length + ' restarting from Day 1', 'ok'); m.close(); body(); }).catch(function (e) { P.toast(e.message, 'bad'); });
       });
@@ -1079,7 +1080,7 @@
         '<label class="check small" style="margin-top:6px"><input type="radio" name="rtm" value="same" ' + (o.mode === 'same' ? 'checked' : '') + '> Same schedule as the test' + (ended ? ' <span class="muted">(the test has closed)</span>' : '') + '</label>' +
         '<label class="check small"><input type="radio" name="rtm" value="until" ' + (o.mode === 'until' ? 'checked' : '') + '> Open for them now, until <input class="in" type="datetime-local" data-until value="' + esc(o.until) + '" style="width:auto;display:inline-block;min-height:34px;padding:4px 8px;margin-left:6px"></label></div>' +
         '<div class="field" style="margin-top:12px"><label class="f">Note to the learner (optional)</label><input class="in" data-reason maxlength="200" placeholder="e.g. You left the app during the test, so you may take it again." value="' + esc(o.reason) + '"></div>' +
-        (A.type === 'releveling' ? '<label class="check small"><input type="checkbox" data-rev ' + (o.revert ? 'checked' : '') + '> If a ticked learner was already moved up to <b>' + esc(A.toLevel) + '</b> by this exam, move them back to <b>' + esc(A.fromLevel) + '</b> until the retest decides</label>' : '') +
+        (A.type === 'releveling' ? '<label class="check small"><input type="checkbox" data-rev ' + (o.revert ? 'checked' : '') + '> If a ticked learner was already moved up to <b>' + esc(P.relevelTo(A)) + '</b> by this exam, move them back to <b>' + esc(P.relevelFrom(A)) + '</b> until the retest decides</label>' : '') +
         '<label class="check small"><input type="checkbox" data-ntf ' + (o.notify ? 'checked' : '') + '> Send them a message in the app (🔔) saying they may retake it</label>';
       P.$('#rtgo', m).textContent = 'Allow retest (' + n + ')';
       P.$$('[data-pl]', mb).forEach(function (el) { el.onchange = function () { pick[el.dataset.pl] = el.checked; paint(); }; });
@@ -1099,7 +1100,7 @@
       if (o.mode === 'same' && ended) return P.toast('The test has closed. Choose “Open for them now, until …”.');
       P.busy(e.target, true);
       P.api('allowRetest', { assessmentId: A.id, lrns: lrns, until: until, untilLabel: until ? P.fmtWhen(new Date(until)) : '', reason: o.reason, revert: o.revert, notify: o.notify }).then(function (r) {
-        m.close(); P.toast('Retest allowed for ' + r.count + ' learner(s) ✓' + (r.reverted ? ' · ' + r.reverted + ' moved back to ' + A.fromLevel : ''), 'ok'); if (done) done();
+        m.close(); P.toast('Retest allowed for ' + r.count + ' learner(s) ✓' + (r.reverted ? ' · ' + r.reverted + ' moved back to ' + P.relevelFrom(A) : ''), 'ok'); if (done) done();
       }).catch(function (err) { P.busy(e.target, false); P.toast(err.message, 'bad'); });
     };
   }
@@ -1337,7 +1338,7 @@
     var list = P.state.assessments.filter(function (A) { return A.type === 'releveling'; });
     if (!list.length) return P.toast('There is no releveling exam yet.');
     if (list.length === 1) return cb(list[0]);
-    var m = P.modal('Choose a releveling exam', '<div class="stack">' + list.map(function (A) { return '<button class="btn soft block" style="justify-content:space-between" data-ct="' + esc(A.id) + '"><span>' + esc(A.title) + '</span><span class="chip gray">' + esc((A.fromLevel || '?') + ' → ' + (A.toLevel || '?')) + '</span></button>'; }).join('') + '</div>');
+    var m = P.modal('Choose a releveling exam', '<div class="stack">' + list.map(function (A) { return '<button class="btn soft block" style="justify-content:space-between" data-ct="' + esc(A.id) + '"><span>' + esc(A.title) + '</span><span class="chip gray">' + esc(P.relevelFrom(A) + ' → ' + P.relevelTo(A)) + '</span></button>'; }).join('') + '</div>');
     P.$$('[data-ct]', m).forEach(function (b) { b.onclick = function () { m.close(); cb(list.find(function (a) { return a.id === b.dataset.ct; })); }; });
   }
   function chooseTest(title, cb) {

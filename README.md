@@ -341,6 +341,9 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.8.2 — Apply releveling results fix
+- **Apply results** said "Nothing to apply" when a releveling exam was saved without its *Promote from* level (the box showed "Beginner" but it was saved only when changed). The app now works out the levels (from the exam's reading level, the *to* level, or its title), and saving a releveling exam always stores both levels.
+
 ### v1.8.1 — Encode paper answers (any answer sheet)
 - In a test's results, tap **✍ Encode paper answers** (also under *Not yet taken*). Use it when learners answered on their own or another answer sheet (one the scanner cannot read).
 - **Answers per item:** type the letters each learner shaded, in item order (e.g. `ABDCA BCDDA…`; spaces are ignored, `-` = no answer). The score shows as you type, and wrong letters or too many items turn the row red. Press **Enter** to go to the next learner. These answers count in the **item analysis**, skills profile and intervention plan, like phone answers.
@@ -435,4 +438,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.8.1 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.8.2 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
