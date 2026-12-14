@@ -191,6 +191,7 @@
     }
     if (due.length) h += '<div class="card" style="margin-top:12px">' + due.map(function (A) { return '<div class="list-row"><div class="list-ic">' + P.icon('clipboard', 20) + '</div><div class="grow"><b>' + esc(A.title) + '</b><div class="small muted">' + (TL[A.type] || 'Assessment') + (A.timeMin ? ' · ' + A.timeMin + ' min' : '') + '</div></div><button class="btn sm" data-test="' + esc(A.id) + '">Take test</button></div>'; }).join('') + '</div>';
     if (!st.recSet && !pg.recLater) h += '<div class="card" style="margin-top:12px;border-left:5px solid var(--brand)"><div class="row" style="flex-wrap:nowrap"><div class="list-ic">' + P.icon('key', 20) + '</div><div class="grow"><b>Protect your account</b><div class="small muted">Set up PIN recovery so you can reset a forgotten PIN by yourself on this phone.</div></div></div><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost sm" data-reclater>Later</button><button class="btn sm" data-recset>Set up now</button></div></div>';
+    if (window.Notification && Notification.permission === 'default' && !pg.notifLater) h += '<div class="card" style="margin-top:12px" id="notifcard"><div class="row" style="flex-wrap:nowrap"><div class="list-ic">' + P.icon('bell', 20) + '</div><div class="grow"><b>Turn on notifications</b><div class="small muted">Know right away when a test opens, a survey starts, or your teacher sends a message.</div></div></div><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost sm" data-notiflater>Later</button><button class="btn sm" data-notifon>Turn on</button></div></div>';
     h += '<div class="card" style="margin-top:12px" id="board"><h3>' + P.icon('clock', 18) + ' ' + esc(s.watchName) + ' Board</h3><div class="small muted">Connect to the internet to see who finished first.</div></div></section>';
     /* JOURNEY */
     h += '<section data-panel="journey"' + (tab === 'journey' ? '' : ' class="hide"') + '><div class="panel-title"><h2>My Pearl Journey</h2><span class="chip ' + esc(st.level) + '">' + x.pearls + ' / ' + (s.totalDays || 40) + '</span></div><div class="card journey">';
@@ -234,11 +235,13 @@
     P.$$('[data-msgs]').forEach(function (b) { b.onclick = function () { P.Msg.open(); }; });
     if (P.Survey) P.Survey.learnerCard().then(function (html) { var bd = P.$('#board'); if (html && bd && !P.$('.sv-card')) { bd.insertAdjacentHTML('beforebegin', html); P.$$('[data-svans]').forEach(function (b) { b.onclick = function () { P.Survey.answerLearner(b.dataset.svans); }; }); } });
     P.$$('[data-subj]').forEach(function (b) { b.onclick = function () { if (b.dataset.subj === P.subjNow()) return; P.setSubj(b.dataset.subj); P._merged = false; P.rerender(); }; });
-    P.Msg.load().then(function () { P.Msg.badge(); P.Msg.fetch(); });
+    P.Msg.load().then(function () { P.Msg.badge(); P.Msg.fetch(); P.Msg.autoScan(); });
     P.$$('[data-open]').forEach(function (b) { b.onclick = function () { P.go('lesson', { id: b.dataset.open }); }; });
     P.$$('[data-test]').forEach(function (b) { b.onclick = function () { P.go('assess', { id: b.dataset.test }); }; });
     P.$$('[data-recset]').forEach(function (b) { b.onclick = function (e) { e.preventDefault(); recoverySetup(st); }; });
     P.$$('[data-reclater]').forEach(function (b) { b.onclick = function () { pg.recLater = 1; P.setProgress(pk(st), pg).then(P.rerender); }; });
+    P.$$('[data-notiflater]').forEach(function (b) { b.onclick = function () { pg.notifLater = 1; P.setProgress(pk(st), pg).then(function () { var c = P.$('#notifcard'); if (c) c.remove(); }); }; });
+    P.$$('[data-notifon]').forEach(function (b) { b.onclick = function () { try { P.Guard && (P.Guard.quiet = true); Notification.requestPermission().then(function (r) { if (P.Guard) P.Guard.quiet = false; var c = P.$('#notifcard'); if (c) c.remove(); P.toast(r === 'granted' ? 'Notifications are on ✓' : 'Notifications are off. You can turn them on later in your phone settings.', r === 'granted' ? 'ok' : ''); }); } catch (e) { } }; });
     P.$$('[data-extra]').forEach(function (b) { b.onclick = function () { P.go('lesson', { id: b.dataset.extra, extra: 1 }); }; });
     P.$$('.shell').forEach(function (el) {
       el.onclick = function () {

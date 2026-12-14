@@ -341,6 +341,16 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.8.3 — Automatic notices to learners
+- The learner app now tells learners by itself, with a pop-up, the 🔔 Messages list (marked *automatic*, with a **Take the test** / **Answer the survey** button), and a phone notification if they turned notifications on:
+  - a **new test** is coming (with its opening time);
+  - a test **opens** — at the exact time, even offline, because the phone knows the schedule;
+  - a test **closes soon** and the learner has not taken it (default 60 minutes before);
+  - a new **survey** to answer.
+- Learners who have not decided on notifications see a **Turn on notifications** card on the home screen.
+- Settings → School → **🔔 Automatic notices to learners**: turn each kind on or off and set the reminder minutes.
+- Phone notifications appear while the app is open or in the background; if the app is fully closed, the notices show when it is opened.
+
 ### v1.8.2 — Apply releveling results fix
 - **Apply results** said "Nothing to apply" when a releveling exam was saved without its *Promote from* level (the box showed "Beginner" but it was saved only when changed). The app now works out the levels (from the exam's reading level, the *to* level, or its title), and saving a releveling exam always stores both levels.
 
@@ -438,4 +448,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.8.2 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.8.3 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
