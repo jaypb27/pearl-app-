@@ -222,10 +222,12 @@
     return { n: rows.length, L: L, mps: Math.round(mean * 10) / 10, sd: Math.round(sd * 10) / 10, hi: p.length ? Math.max.apply(null, p) : 0, lo: p.length ? Math.min.apply(null, p) : 0, meanScore: sc.length ? Math.round(P.avg(sc) * 10) / 10 : 0, total: L[0] ? L[0].total : 0 };
   }
   R.itemAnalysis = function (o) {
-    var A = o.A, rows = inScope(o.rows, o), st = stats(A, rows), items = P.Analysis.items(A, rows), mp = Number(S().masteryPct) || 75, g = Math.max(1, Math.round(rows.length * 0.27));
-    var h = letterhead('Item Analysis: ' + A.title, subFor(o) + ' · ' + rows.length + ' examinee(s)');
+    var A = o.A, rows = inScope(o.rows, o), st = stats(A, rows), items = P.Analysis.items(A, rows), mp = Number(S().masteryPct) || 75;
+    var nSo = rows.filter(function (r) { return r.scoreOnly; }).length, nIt = rows.length - nSo, g = Math.max(1, Math.round(nIt * 0.27));
+    var h = letterhead('Item Analysis: ' + A.title, subFor(o) + ' · ' + rows.length + ' examinee(s)' + (nSo ? ' · ' + nIt + ' with item answers' : ''));
     h += '<div class="kpis"><div><b>' + st.n + '</b>Examinees</div><div><b>' + st.meanScore + ' / ' + st.total + '</b>Mean score</div><div><b>' + st.mps + '%</b>MPS</div><div><b>' + st.sd + '</b>SD (%)</div><div><b>' + st.lo + '–' + st.hi + '%</b>Lowest–highest</div></div>';
-    if (rows.length < 20) h += '<div class="note2">⚠ Only ' + rows.length + ' examinee(s). Item statistics are more reliable with 20 or more. Upper/lower groups = top and bottom 27% (' + g + ' learner' + (g > 1 ? 's' : '') + ' each).</div>';
+    if (nSo) h += '<div class="note2">ℹ ' + nSo + ' paper result(s) were encoded as a <b>score only</b>. They count in the mean score and MPS above, but not in the item statistics below (no item answers). To include them, encode their answers per item.</div>';
+    if (nIt < 20) h += '<div class="note2">⚠ Only ' + nIt + ' examinee(s) with item answers. Item statistics are more reliable with 20 or more. Upper/lower groups = top and bottom 27% (' + g + ' learner' + (g > 1 ? 's' : '') + ' each).</div>';
     h += '<table><tr><th>Item</th><th>Skill</th><th>Key</th><th>A</th><th>B</th><th>C</th><th>D</th><th>Blank</th><th>Difficulty index (p)</th><th>Interpretation</th><th>Discrimination (D)</th><th>Interpretation</th><th>Decision</th><th>Remarks</th></tr>' +
       items.map(function (x) {
         var it = x.it, opt = function (L) { if (!x.opts) return '—'; var c = x.opts[L]; if (!c || !(it.opts || [])[L.charCodeAt(0) - 65]) return '—'; return L === it.ans ? '<b>' + c.all + '*</b>' : c.all; };

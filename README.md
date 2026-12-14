@@ -341,6 +341,15 @@ The same reports are in **🖨 Reports**, which also has **Reading Skills Profil
 - Results, reports and **🎯 Apply level placement** use this table. Learners who have not been checked yet are not moved.
 
 
+### v1.8.1 — Encode paper answers (any answer sheet)
+- In a test's results, tap **✍ Encode paper answers** (also under *Not yet taken*). Use it when learners answered on their own or another answer sheet (one the scanner cannot read).
+- **Answers per item:** type the letters each learner shaded, in item order (e.g. `ABDCA BCDDA…`; spaces are ignored, `-` = no answer). The score shows as you type, and wrong letters or too many items turn the row red. Press **Enter** to go to the next learner. These answers count in the **item analysis**, skills profile and intervention plan, like phone answers.
+- **Score only:** type just the score. It counts in the results, reports and placement, but not in the item analysis (the report says how many).
+- **📋 Paste from Excel / Google Sheets / SURI:** paste rows of LRN or name + answers (one cell, or one cell per item) to fill the list at once.
+- Choose **Everyone** to re-encode a learner who already has a result: the old result is set aside (voided) and replaced.
+- What you type is kept on the device until it is saved, even if the internet drops.
+- Item analysis now leaves out attempts set aside for a retest.
+
 ### v1.8.0 — Filipino track · Paper sheets & scanner · Exam shuffling · Survey
 - **Two reading programs (English and Filipino), same learners.** Each learner has an English level and a separate Filipino level. Teachers switch with the **English / Filipino** picker in the side menu; the dashboard, learners, tests, materials, checking and reports then show that program only. Learners switch with the English / Filipino buttons on their home screen; progress is kept separately. Turn Filipino off or rename the programs in **Settings → Reading programs**.
 - **Filipino placement:** learners start as *Not yet placed* in Filipino. Place them by giving a Filipino pre-test / diagnostic and applying placement, by **Move a whole group…**, or by editing a learner (Filipino level).
@@ -426,4 +435,4 @@ Every school uses **its own copy** of the database:
 
 ---
 
-*PEARL App v1.8.0 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*
+*PEARL App v1.8.1 · Developed by Joy P. Bacala, Samal Senior High School · For Samal Senior High School and any school implementing the PEARL Program.*

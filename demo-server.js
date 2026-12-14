@@ -8,7 +8,7 @@
  * Deploy: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone
  */
 
-var APP_VERSION = '1.8.0';
+var APP_VERSION = '1.8.1';
 var CHUNK = 45000; // safe size per cell (Sheets limit is 50,000 chars)
 
 var SHEETS = {
@@ -73,7 +73,7 @@ function handle_(req) {
       resetDevices: resetDevices_, security: security_, setShared: setShared_, teacherStats: teacherStats_, closeYear: closeYear_,
       testAnalysis: testAnalysis_, resetRecovery: resetRecovery_, setMyEmail: setMyEmail_, changeLrn: changeLrn_,
       allowRetest: allowRetest_, sendMessage: sendMessage_, messages: messages_, readMessagesT: readMessagesT_, deleteMessage: deleteMessage_,
-      surveyResults: surveyResults_, submitPaper: submitPaper_
+      surveyResults: surveyResults_, submitPaper: submitPaper_, submitPaperMany: submitPaperMany_
     };
     if (!t[a]) return { ok: false, error: 'Unknown action: ' + a };
     var admOnly = { saveSettings: 1, saveUser: 1, deleteUser: 1, deleteLessons: 1, closeYear: 1 };
@@ -392,7 +392,9 @@ function submitResultIn_(req, late, sFixed) {
   if (Number(r.leaves) > 0) flags.push('left-app:' + Number(r.leaves));
   if (Number(r.reopens) > 0) flags.push('reopened:' + Number(r.reopens));
   if (r.paper) flags.push('paper');
-  var data = { paper: r.paper || null, answers: r.answers, auto: r.auto, audios: audios, levelAtTest: r.level, leaves: r.leaves || 0, exitTries: Number(r.exitTries) || 0, reopens: Number(r.reopens) || 0, autoSubmitted: !!r.autoSubmitted, device: r.device || '', flags: flags };
+  var so = null;
+  if (r.scoreOnly) { so = { score: Number(r.scoreOnly.score) || 0, total: Number(r.scoreOnly.total) || 0 }; flags.push('score-only'); } // v1.8.1: only the total score was encoded (not in item analysis)
+  var data = { scoreOnly: so, paper: r.paper || null, answers: r.answers, auto: r.auto, audios: audios, levelAtTest: r.level, leaves: r.leaves || 0, exitTries: Number(r.exitTries) || 0, reopens: Number(r.reopens) || 0, autoSubmitted: !!r.autoSubmitted, device: r.device || '', flags: flags };
   withLock_(function () {
     append_('Results', [r.id, s.lrn, fullName_(s), s.section, r.level || s.level, r.assessmentId, r.title, r.type, r.autoScore, r.autoTotal, r.manualPending || 0, r.completedAt || syncedAt, syncedAt, JSON.stringify(data), flags.join(',')]);
   });
@@ -496,8 +498,17 @@ function submitPaper_(req, user) {
   if (!canSee_(user, s.section)) return { ok: false, error: 'This learner is not in your sections.' };
   var out = [];
   (req.daily || []).forEach(function (r) { r.paper = { by: user.name, at: now_(), scan: r.paper && r.paper.scan || '' }; out.push(submitDailyIn_({ rec: r }, true, s)); });
-  if (req.result) { var r = req.result; r.paper = { by: user.name, at: now_(), scan: r.paper && r.paper.scan || '' }; out.push(submitResultIn_({ rec: r }, true, s)); }
+  if (req.result) { var r = req.result; r.paper = { by: user.name, at: now_(), scan: r.paper && r.paper.scan || '', typed: !!(r.paper && r.paper.typed) }; out.push(submitResultIn_({ rec: r }, true, s)); }
   return { ok: true, saved: out.filter(function (x) { return x.ok && !x.duplicate; }).length, duplicates: out.filter(function (x) { return x.duplicate; }).length };
+}
+/* v1.8.1: many learners' paper answers typed by the teacher, saved in one call */
+function submitPaperMany_(req, user) {
+  var saved = 0, dup = 0, errors = [];
+  (req.items || []).forEach(function (it) {
+    try { var x = submitPaper_(it, user); if (!x.ok) errors.push(it.lrn + ': ' + x.error); else { saved += x.saved; dup += x.duplicates; } }
+    catch (e) { errors.push(it.lrn + ': ' + (e.message || e)); }
+  });
+  return { ok: true, saved: saved, duplicates: dup, errors: errors };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1258,10 +1269,11 @@ function testAnalysis_(req, user) {
   var sm = studentMap_(), g = gradesMap_(), seen = {}, out = [];
   rows_('Results').forEach(function (r) {
     if (!r[0] || seen[r[0]] || !ids[r[5]]) return; seen[r[0]] = 1;
+    if (isVoided_(r)) return; // an attempt set aside for a retest does not count in the analysis
     var s = sm[String(r[1])]; if (!s || !canSee_(user, s.section)) return;
     var d = {}; try { d = JSON.parse(r[13] || '{}'); } catch (e) { }
     var gr = g[r[0]];
-    out.push({ id: r[0], lrn: s.lrn, assessmentId: r[5], section: s.section, sex: s.sex, level: r[4], answers: d.answers || {}, auto: d.auto || {}, manual: gr && gr.g ? gr.g.scores || {} : {}, graded: !!gr, manualPending: Number(r[10]) || 0, completedAt: r[11] });
+    out.push({ id: r[0], lrn: s.lrn, assessmentId: r[5], section: s.section, sex: s.sex, level: r[4], answers: d.answers || {}, auto: d.auto || {}, manual: gr && gr.g ? gr.g.scores || {} : {}, graded: !!gr, manualPending: Number(r[10]) || 0, completedAt: r[11], scoreOnly: d.scoreOnly || null, paper: !!d.paper });
   });
   return { ok: true, rows: out };
 }

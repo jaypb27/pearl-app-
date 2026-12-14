@@ -488,3 +488,13 @@ body.exam-mode input,body.exam-mode textarea{-webkit-user-select:text;user-selec
 .scan-dh{width:100%;font-size:.75rem;font-weight:800;color:var(--brand);margin-top:4px}
 .scan-days{display:flex;flex-direction:column;gap:6px;margin-top:8px}.scan-day{display:flex;gap:12px;flex-wrap:wrap;align-items:center;background:#FFF7FB;border-radius:10px;padding:6px 10px}.scan-day.off{opacity:.55}
 @media print{body.omr-printing>*:not(.omr-ov){display:none!important}body.omr-printing .omr-ov{position:static;background:#fff;overflow:visible}body.omr-printing .omr-bar{display:none}body.omr-printing .omr-pages{padding:0}body.omr-printing .omr-page{margin:0;box-shadow:none;page-break-after:always;break-after:page}}
+
+/* v1.8.1 encode paper answers */
+.modal .note2{background:#FFF4F9;border:1px solid #F5C9DD;border-radius:10px;padding:8px 10px;line-height:1.5}
+.modal .note2 code,.enc-tbl code{background:#fff;border:1px solid #eadbe3;border-radius:4px;padding:0 4px;font-size:.92em}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Courier New",monospace}
+.bad-t{color:#B3261E;font-weight:600}
+.warn-t{color:#8A5300;font-weight:600}
+.enc-tbl td{vertical-align:middle}
+.enc-tbl tr.enc-bad td{background:#FDECEC}
+.enc-tbl .enc-in:focus{outline:3px solid #E58FB8;outline-offset:1px}

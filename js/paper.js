@@ -206,5 +206,183 @@
       return (p.head ? '<span class="scan-dh">' + esc(p.head) + '</span>' : '') + '<button class="sa ' + cls + (pk.why === 'light' ? ' light' : '') + '" data-ai="' + i + '" title="Tap to change">' + esc(p.label) + '<b>' + (a || (pk.why === 'multiple' ? '?' : '–')) + '</b></button>';
     }).join('') + '</div><div class="tiny muted">Green = correct, red = wrong, ? = two shaded (tap to choose), – = blank. Tap any answer to change it.</div>';
   }
+
+  /* ---------- v1.8.1: encode paper answers by typing (any answer sheet) ---------- */
+  var ENC_AUTO = function (it) { return it.type === 'mcq' || it.type === 'spelling' || (it.type === 'short' && it.accept); };
+  var normName = function (x) { return String(x || '').toUpperCase().replace(/Ñ/g, 'N').replace(/[^A-Z ]+/g, ' ').replace(/\s+/g, ' ').trim(); };
+  PP.matchLearner = function (txt, list) { // LRN or a name like "DELA CRUZ, JUAN S." / "Juan Dela Cruz"
+    var t = String(txt || '').trim(); if (!t) return null;
+    var dig = t.replace(/\D/g, '');
+    if (dig.length >= 10 && dig.length === t.replace(/[\s'"]/g, '').length) return list.find(function (s) { return String(s.lrn) === dig; }) || null;
+    var toks = normName(t).split(' ').filter(function (w) { return w.length > 1; }); if (!toks.length) return null;
+    var best = null, bs = 0, tie = false;
+    list.forEach(function (s) {
+      var have = normName(P.name(s)).split(' '), n = toks.filter(function (w) { return have.indexOf(w) >= 0; }).length;
+      var sc = n / toks.length; if (normName(s.last) && toks.indexOf(normName(s.last).split(' ')[0]) >= 0) sc += 0.01;
+      if (sc > bs) { bs = sc; best = s; tie = false; } else if (sc === bs && sc > 0) tie = true;
+    });
+    return bs >= 0.66 && !tie ? best : null;
+  };
+  PP.encodeDialog = function (A, opt) {
+    opt = opt || {};
+    var all = P.assessmentItems(A), auto = all.filter(ENC_AUTO), manualItems = all.filter(function (it) { return !ENC_AUTO(it); });
+    var counted = P.scoreItems(A), cTotal = P.sum(counted.map(function (it) { return Number(it.pts) || 1; }));
+    var noOf = {}; all.forEach(function (it, i) { noOf[it.id] = i + 1; });
+    var done = {}; (opt.data || []).forEach(function (o) { done[o.s.lrn] = o; });
+    var pool = (opt.notYet || []).concat((opt.data || []).map(function (o) { return o.s; }));
+    var KEY = 'pearl_enc_' + A.id, draft = {}; try { draft = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { }
+    var st = { mode: draft.mode || 'ans', show: 'not', sec: opt.section || '', vals: draft.vals || {} };
+    var secs = P.uniq ? P.uniq(pool.map(function (s) { return s.section; })) : pool.map(function (s) { return s.section; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+    secs.sort();
+    var keep = function () { try { localStorage.setItem(KEY, JSON.stringify({ mode: st.mode, vals: st.vals })); } catch (e) { } };
+    var clean = function (v) { return String(v || '').toUpperCase().replace(/[\s,;|]+/g, ''); };
+    var check = function (v) { // -> {n, score, bad:[item numbers], ok}
+      var c = clean(v), score = 0, bad = [], ans = {}, au = {};
+      auto.forEach(function (it, i) {
+        var ch = c.charAt(i), pts = Number(it.pts) || 1;
+        if (!ch || ch === '-' || ch === '.' || ch === '_' || ch === '*' || ch === '?') { if (it.type === 'mcq') au[it.id] = 0; else au[it.id] = 0; return; }
+        if (it.type === 'mcq') {
+          var nOpt = Math.max(2, (it.opts || []).filter(function (o) { return String(o || '').trim(); }).length);
+          if (!/^[A-H]$/.test(ch) || ch.charCodeAt(0) - 65 >= nOpt) { bad.push(noOf[it.id]); return; }
+          ans[it.id] = ch; au[it.id] = ch === it.ans ? pts : 0; if (ch === it.ans) score += pts;
+        } else {
+          if (ch !== '1' && ch !== '0' && ch !== '/' && ch !== 'X') { bad.push(noOf[it.id]); return; }
+          var ok = ch === '1' || ch === '/'; ans[it.id] = ok ? '(paper: correct)' : '(paper: wrong)'; au[it.id] = ok ? pts : 0; if (ok) score += pts;
+        }
+      });
+      var cScore = 0; counted.forEach(function (it) { if (au[it.id]) cScore += au[it.id]; });
+      return { n: c.length, extra: c.length > auto.length, score: score, cScore: cScore, bad: bad, answers: ans, auto: au };
+    };
+    var rowsNow = function () {
+      var L = st.show === 'all' ? pool : (opt.notYet || []);
+      return P.sortBy(L.filter(function (s) { return !st.sec || s.section === st.sec; }), function (s) { return (s.section || '') + P.name(s); });
+    };
+    var hasMcq = auto.some(function (it) { return it.type === 'mcq'; }), hasOther = auto.some(function (it) { return it.type !== 'mcq'; });
+    var guide = function () {
+      if (st.mode === 'score') return 'Type the learner\'s score out of <b>' + cTotal + '</b>' + (A.scoreSecs && A.scoreSecs.length ? ' (the parts counted in the Percentage Score)' : '') + '. Score-only results count in the results, reports and placement, but <b>not in the item analysis</b>.';
+      var g = 'Type the letter each learner shaded, in item order — <b>' + auto.length + ' characters</b> (items ' + (auto.length ? noOf[auto[0].id] + '–' + noOf[auto[auto.length - 1].id] : '') + '). Example: <code>ABDCA BCDDA</code> (spaces are ignored). Use <code>-</code> for no answer.';
+      if (hasOther) g += ' For spelling / short-answer items type <code>1</code> if correct or <code>0</code> if wrong.';
+      if (manualItems.length) g += ' Written / oral items (' + manualItems.map(function (it) { return noOf[it.id]; }).join(', ') + ') are not typed here — check them later with <b>Check</b>.';
+      return g + ' Press <b>Enter</b> to go to the next learner. These answers count in the <b>item analysis</b>.';
+    };
+    var m = P.modal('✍ Encode paper answers: ' + esc(A.title), '<div id="encb"></div>', { wide: true, foot: '<span class="small muted grow" id="encsum"></span><button class="btn soft" data-x2>Close</button><button class="btn ok" id="encsave">Save</button>' });
+    var box = P.$('#encb', m);
+    var paintRow = function (tr, s) {
+      var v = st.vals[s.lrn], out = P.$('.enc-st', tr);
+      if (v == null || v === '') { out.innerHTML = '<span class="muted">—</span>'; tr.classList.remove('enc-bad'); return; }
+      if (st.mode === 'score') {
+        var n = Number(v), okS = v !== '' && !isNaN(n) && n >= 0 && n <= cTotal;
+        tr.classList.toggle('enc-bad', !okS);
+        out.innerHTML = okS ? '<b>' + Math.round(n / (cTotal || 1) * 100) + '%</b> · ' + esc(P.interp(Math.round(n / (cTotal || 1) * 100)).name || '') : '<span class="bad-t">0 to ' + cTotal + ' only</span>';
+        return;
+      }
+      var r = check(v), msg = [];
+      if (r.bad.length) msg.push('<span class="bad-t">check item ' + r.bad.slice(0, 5).join(', ') + (r.bad.length > 5 ? '…' : '') + '</span>');
+      if (r.extra) msg.push('<span class="bad-t">' + (r.n - auto.length) + ' too many</span>');
+      else if (r.n < auto.length) msg.push('<span class="warn-t">' + r.n + '/' + auto.length + ' typed</span>');
+      tr.classList.toggle('enc-bad', !!(r.bad.length || r.extra));
+      out.innerHTML = '<b>' + r.cScore + '/' + cTotal + '</b> · ' + Math.round(r.cScore / (cTotal || 1) * 100) + '%' + (msg.length ? ' · ' + msg.join(' · ') : '');
+    };
+    var summary = function () {
+      var L = rowsNow(), n = L.filter(function (s) { return st.vals[s.lrn] != null && st.vals[s.lrn] !== ''; }).length;
+      P.$('#encsum', m).textContent = n + ' of ' + L.length + ' learner(s) encoded' + (Object.keys(st.vals).length > n ? ' · ' + (Object.keys(st.vals).length - n) + ' more in other sections' : '');
+    };
+    var paint = function () {
+      var L = rowsNow();
+      box.innerHTML = '<div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div class="seg sm"><button data-em="ans" class="' + (st.mode === 'ans' ? 'on' : '') + '"' + (auto.length ? '' : ' disabled') + '>Answers per item</button><button data-em="score" class="' + (st.mode === 'score' ? 'on' : '') + '">Score only</button></div>' +
+        '<select class="in" id="esec" style="max-width:200px"><option value="">All sections</option>' + secs.map(function (x) { return '<option' + (x === st.sec ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' +
+        '<select class="in" id="eshow" style="max-width:240px"><option value="not"' + (st.show === 'not' ? ' selected' : '') + '>Not yet taken (' + (opt.notYet || []).length + ')</option><option value="all"' + (st.show === 'all' ? ' selected' : '') + '>Everyone (a new entry replaces the old result)</option></select>' +
+        '<span class="grow"></span><button class="btn soft sm" id="epaste">📋 Paste from Excel / Sheets / SURI</button></div>' +
+        '<div class="note2 small" style="margin:0 0 8px">' + guide() + '</div>' +
+        (st.mode === 'ans' && hasMcq ? '<div class="tiny muted" style="margin-bottom:6px">Key check: ' + auto.length + ' items · ' + auto.filter(function (it) { return it.type === 'mcq'; }).length + ' multiple choice</div>' : '') +
+        (L.length ? '<div class="tbl-wrap"><table class="tbl enc-tbl"><thead><tr><th>#</th><th>Learner</th><th>Section</th><th>' + (st.mode === 'score' ? 'Score / ' + cTotal : 'Answers (items in order)') + '</th><th>Result</th></tr></thead><tbody>' +
+          L.map(function (s, i) {
+            var o = done[s.lrn];
+            return '<tr data-r="' + esc(s.lrn) + '"><td class="tiny muted">' + (i + 1) + '</td><td><b>' + esc(P.name(s)) + '</b>' + (o ? '<div class="tiny warn-t">has a result: ' + o.rp.score + '/' + o.rp.total + ' — saving replaces it</div>' : '') + '</td><td class="small">' + esc(s.section) + '</td><td>' +
+              (st.mode === 'score' ? '<input class="in enc-in" data-e="' + esc(s.lrn) + '" type="number" inputmode="numeric" min="0" max="' + cTotal + '" style="width:110px" value="' + esc(st.vals[s.lrn] == null ? '' : st.vals[s.lrn]) + '">'
+                : '<input class="in enc-in mono" data-e="' + esc(s.lrn) + '" autocomplete="off" autocapitalize="characters" spellcheck="false" style="min-width:260px;width:100%;letter-spacing:2px;text-transform:uppercase" placeholder="' + esc(auto.slice(0, 10).map(function (it) { return it.type === 'mcq' ? '•' : '1'; }).join('')) + '…" value="' + esc(st.vals[s.lrn] || '') + '">') +
+              '</td><td class="small enc-st"></td></tr>';
+          }).join('') + '</tbody></table></div>' : '<p class="muted">No learners here. ' + (st.show === 'not' ? 'Everyone has taken it — choose “Everyone” to replace a result.' : '') + '</p>');
+      P.$$('[data-em]', box).forEach(function (b) { b.onclick = function () { if (st.mode === b.dataset.em) return; var has = Object.keys(st.vals).length; var go = function () { st.mode = b.dataset.em; st.vals = {}; keep(); paint(); }; if (has) P.confirm('Switching clears what you typed (' + has + ' learner(s)). Continue?', 'Switch').then(function (ok) { if (ok) go(); }); else go(); }; });
+      P.$('#esec', box).onchange = function (e) { st.sec = e.target.value; paint(); };
+      P.$('#eshow', box).onchange = function (e) { st.show = e.target.value; paint(); };
+      P.$('#epaste', box).onclick = pasteDialog;
+      var ins = P.$$('[data-e]', box);
+      ins.forEach(function (inp, k) {
+        var tr = inp.closest('tr'), s = L[k];
+        paintRow(tr, s);
+        inp.oninput = function () { var v = inp.value; if (v === '') delete st.vals[s.lrn]; else st.vals[s.lrn] = st.mode === 'score' ? v : v.toUpperCase(); keep(); paintRow(tr, s); summary(); };
+        inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); var nx = ins[k + 1]; if (nx) { nx.focus(); nx.select && nx.select(); } } };
+      });
+      summary();
+    };
+    var pasteDialog = function () {
+      var pm = P.modal('📋 Paste from a spreadsheet', '<p class="small" style="margin-top:0">Copy the rows from Excel, Google Sheets or SURI and paste them here. Each row: the learner\'s <b>LRN or name</b>, then ' + (st.mode === 'score' ? 'the <b>score</b>.' : 'the answers — either all in one cell (<code>ABDCA…</code>) or one cell per item.') + ' A header row is skipped.</p><textarea class="in mono" id="ptxt" rows="10" style="width:100%" placeholder="123456789012\tABDCABCDDA…\nDela Cruz, Juan S.\tB\tD\tC\tA…"></textarea><div id="pres" class="small" style="margin-top:6px"></div>',
+        { foot: '<button class="btn soft" data-x2>Cancel</button><button class="btn ok" id="pgo">Fill in</button>' });
+      P.$('[data-x2]', pm).onclick = function () { pm.close(); };
+      P.$('#pgo', pm).onclick = function () {
+        var lines = P.$('#ptxt', pm).value.split(/\r?\n/).filter(function (x) { return x.trim(); }), got = 0, miss = [];
+        lines.forEach(function (ln) {
+          var cells = ln.split(ln.indexOf('\t') >= 0 ? '\t' : /[,;]/).map(function (c) { return c.trim().replace(/^"|"$/g, ''); });
+          var who = null, ci = -1;
+          cells.forEach(function (c, i) { if (who) return; if (/^\d{10,13}$/.test(c.replace(/\s/g, ''))) { who = PP.matchLearner(c, pool); ci = i; } });
+          if (!who) { for (var i = 0; i < cells.length && !who; i++) { if (/[A-Za-z]{3,}/.test(cells[i]) && !/^[A-Ha-h\-\s.]+$/.test(cells[i]) || cells[i].indexOf(',') >= 0) { who = PP.matchLearner(cells[i], pool); ci = i; } } }
+          if (!who) { if (!/lrn|name|learner|student|pangalan/i.test(ln)) miss.push(cells.slice(0, 2).join(' ')); return; }
+          var rest = cells.filter(function (c, i) { return i !== ci && i > ci; });
+          if (st.mode === 'score') { var num = rest.map(Number).filter(function (n, i) { return rest[i] !== '' && !isNaN(n); }); if (!num.length) { miss.push(P.name(who) + ' (no score)'); return; } st.vals[who.lrn] = String(num[0]); got++; return; }
+          var one = rest.filter(function (c) { return c.replace(/\s/g, '').length >= Math.min(5, auto.length) && /^[A-Ha-h01\-\s._*?\/xX]+$/.test(c); })[0];
+          var v = one != null ? one : rest.filter(function (c) { return c.length <= 1 && (c === '' || /^[A-Ha-h01\-.*?xX\/]$/.test(c)); }).map(function (c) { return c || '-'; }).join('');
+          v = clean(v).replace(/-+$/, ''); if (!v) { miss.push(P.name(who) + ' (no answers)'); return; }
+          st.vals[who.lrn] = v; got++;
+        });
+        keep();
+        if (miss.length) { P.$('#pres', pm).innerHTML = '<b>' + got + '</b> filled in. <span class="bad-t">Not matched (' + miss.length + '):</span> ' + esc(miss.slice(0, 15).join('; ')) + (miss.length > 15 ? '…' : '') + '<br>Fix these rows or type them in the list.'; P.$('#pgo', pm).textContent = 'Close'; P.$('#pgo', pm).onclick = function () { pm.close(); }; }
+        else { pm.close(); P.toast(got + ' learner(s) filled in — check them, then Save', 'ok'); }
+        if (got && Object.keys(st.vals).some(function (l) { return done[l]; }) && st.show === 'not') st.show = 'all';
+        paint();
+      };
+    };
+    P.$('[data-x2]', m).onclick = function () { m.close(); };
+    P.$('#encsave', m).onclick = function (e) {
+      var lrns = Object.keys(st.vals).filter(function (l) { return st.vals[l] !== '' && pool.some(function (s) { return s.lrn === l; }); });
+      if (!lrns.length) return P.toast('Type at least one learner\'s answers first.');
+      var bad = [], short = [], items = [], now = new Date().toISOString(), tag = Date.now().toString(36);
+      lrns.forEach(function (l) {
+        var s = pool.find(function (x) { return x.lrn === l; }), v = st.vals[l], id = 'E-' + l + '-' + A.id + '-' + tag, base = { id: id, subject: P.subjOf(A), assessmentId: A.id, title: A.title, type: A.type, level: P.lvOf(raw(l) || s, P.subjOf(A)), completedAt: now, paper: { typed: true } };
+        if (st.mode === 'score') {
+          var n = Number(v); if (isNaN(n) || n < 0 || n > cTotal) { bad.push(P.name(s)); return; }
+          items.push({ lrn: l, result: Object.assign(base, { answers: {}, auto: {}, autoScore: n, autoTotal: cTotal, manualPending: 0, scoreOnly: { score: n, total: cTotal } }) });
+        } else {
+          var r = check(v); if (r.bad.length || r.extra) { bad.push(P.name(s)); return; }
+          if (r.n < auto.length) short.push(P.name(s));
+          var mp = P.sum(manualItems.map(function (it) { return Number(it.pts) || 1; }));
+          items.push({ lrn: l, result: Object.assign(base, { answers: r.answers, auto: r.auto, autoScore: r.score, autoTotal: P.sum(auto.map(function (it) { return Number(it.pts) || 1; })), manualPending: mp }) });
+        }
+      });
+      if (bad.length) return P.toast('Please fix the red rows first: ' + bad.slice(0, 4).join('; ') + (bad.length > 4 ? '…' : ''), 'bad');
+      var replace = items.filter(function (x) { return done[x.lrn]; }).map(function (x) { return x.lrn; });
+      var q = '<b>' + items.length + '</b> learner(s) will be saved' + (st.mode === 'score' ? ' as <b>score only</b> (not in the item analysis)' : ' with their answers per item') + '.' +
+        (short.length ? '<br><span class="warn-t">' + short.length + ' have fewer answers than items</span> — the missing items count as no answer: ' + esc(short.slice(0, 5).join('; ')) + (short.length > 5 ? '…' : '') : '') +
+        (replace.length ? '<br><b>' + replace.length + '</b> already have a result — it will be set aside (voided) and replaced.' : '');
+      P.confirm(q, 'Save').then(function (ok) {
+        if (!ok) return;
+        var btn = P.$('#encsave', m); P.busy(btn, true);
+        var job = replace.length ? P.api('allowRetest', { assessmentId: A.id, lrns: replace, until: '', reason: 'Replaced by encoded paper answers', revert: false, notify: false }) : Promise.resolve();
+        var saved = 0, dup = 0, errs = [];
+        var chunks = []; for (var i = 0; i < items.length; i += 20) chunks.push(items.slice(i, i + 20));
+        job.then(function () {
+          return chunks.reduce(function (pr, ch, k) { return pr.then(function () { P.$('#encsum', m).textContent = 'Saving… ' + Math.min(items.length, (k + 1) * 20) + ' of ' + items.length; return P.api('submitPaperMany', { items: ch }, 180000).then(function (r) { saved += r.saved || 0; dup += r.duplicates || 0; errs = errs.concat(r.errors || []); ch.forEach(function (x) { if (!(r.errors || []).some(function (e) { return e.indexOf(x.lrn + ':') === 0; })) delete st.vals[x.lrn]; }); keep(); }); }); }, Promise.resolve());
+        }).then(function () {
+          P.busy(btn, false);
+          if (errs.length) { P.toast(saved + ' saved · ' + errs.length + ' not saved: ' + errs[0], 'bad'); paint(); return; }
+          try { localStorage.removeItem(KEY); } catch (e) { }
+          P.toast(saved + ' paper result(s) saved ✓' + (dup ? ' (' + dup + ' already saved)' : ''), 'ok'); m.close(); if (opt.onDone) opt.onDone();
+        }).catch(function (err) { P.busy(btn, false); P.toast(err.network ? 'Saving needs internet. What you typed is kept on this device — tap Save again when online.' : err.message, 'bad'); paint(); });
+      });
+    };
+    paint();
+    setTimeout(function () { var f = P.$('[data-e]', box); if (f) f.focus(); }, 80);
+  };
   PP.visible = function () { return P.visibleStudents ? P.visibleStudents() : P.studs(); };
 })();

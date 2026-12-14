@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var P = window.P = {};
-  P.VERSION = '1.8.0';
+  P.VERSION = '1.8.1';
   P.views = {};
   P.DEV = 'Joy P. Bacala';
   P.LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -514,6 +514,7 @@
   /* ---------------- scoring helpers for teachers ---------------- */
   P.assessmentItems = function (A) { var out = []; (A.sections || []).forEach(function (s, si) { (s.items || []).forEach(function (it) { out.push(Object.assign({ section: si }, it)); }); }); return out; };
   P.resultPct = function (r, A) {
+    if (/score-only/.test(r.flags || '')) { var t0 = Number(r.autoTotal) || 0, s0 = Number(r.autoScore) || 0; return { score: s0, total: t0, pct: t0 ? Math.round(s0 / t0 * 100) : 0, pendingManual: false, scoreOnly: true }; } // v1.8.1
     var items = A ? P.assessmentItems(A) : [];
     var total = items.length ? P.sum(items.map(function (i) { return Number(i.pts) || 1; })) : (Number(r.autoTotal) + Number(r.manualPending || 0));
     var manual = r.grade ? P.sum(Object.keys(r.grade.scores || {}).map(function (k) { return r.grade.scores[k]; })) : 0;
@@ -623,6 +624,7 @@
       return null; // written/oral item not yet checked
     },
     learner: function (row, A) { // per-learner totals, percentage score and skills
+      if (row.scoreOnly) { var so = row.scoreOnly, sp = so.total ? Math.round(so.score / so.total * 100) : 0; return { score: Number(so.score) || 0, total: Number(so.total) || 0, pct: sp, pending: 0, skills: {}, interp: P.interp(sp), scoreOnly: true }; } // v1.8.1
       var self = this, items = P.assessmentItems(A), secs = A.sections || [], cnt = {}, sk = {};
       P.scoreItems(A).forEach(function (it) { cnt[it.id] = 1; });
       var score = 0, total = 0, pend = 0;
@@ -638,6 +640,7 @@
       return { score: score, total: total, pct: pct, pending: pend, skills: sk, interp: P.interp(pct) };
     },
     items: function (A, rows) {
+      rows = rows.filter(function (r) { return !r.scoreOnly; }); // score-only paper results have no item answers
       var self = this, items = P.assessmentItems(A), secs = A.sections || [];
       var scored = rows.map(function (r) { var L = self.learner(r, A); return { r: r, total: L.score }; }).sort(function (a, b) { return b.total - a.total; });
       var n = scored.length, g = Math.max(1, Math.round(n * 0.27)), up = scored.slice(0, g), lo = scored.slice(Math.max(0, n - g));
@@ -662,6 +665,7 @@
     },
     /* skills of a group: [{key, name, mean%, above (learners > supportPct), n, items}] */
     skills: function (A, rows) {
+      rows = rows.filter(function (r) { return !r.scoreOnly; });
       var self = this, sup = Number(P.state.settings.supportPct) || 50, keys = P.SKILLS.map(function (s) { return s[0]; }).concat(['comp']), out = {};
       var per = rows.map(function (r) { return { r: r, L: self.learner(r, A) }; });
       keys.forEach(function (k) {
